@@ -47,7 +47,7 @@ SpatialLegendreAux::validParams()
                                "The name of the SpatialLegendreFilter to evaluate. Only required "
                                "if the tally has more than one SpatialLegendreFilter applied.");
   params.addParam<unsigned int>(
-      "max_order",
+      "max_reconstruction_order",
       "Truncate the reconstruction at this Legendre order instead of using every moment "
       "the filter tallied. Must not exceed the filter's 'order'. Because the moments do "
       "not depend on where the series is truncated, this re-evaluates a single set of "
@@ -87,7 +87,7 @@ SpatialLegendreAux::SpatialLegendreAux(const InputParameters & parameters)
    * CONSTANT MONOMIAL. The expansion is a continuous function of position, so it can be
    * projected onto an elemental variable of any order by evaluating it at each quadrature
    * point. Nodal variables are rejected by OpenMCAuxKernel, since the tally coefficient
-   * variables this object reads are elemental.
+   * variables this object reads are elemental / tallied on a per-cell basis.
    */
   const auto score = getScore("score");
   const auto tally_name = tallyByScore(score, "tally");
@@ -146,16 +146,14 @@ SpatialLegendreAux::SpatialLegendreAux(const InputParameters & parameters)
    * Optionally truncate the reconstruction below the order the filter tallied. This lets
    * one set of tallies be re-evaluated at several expansion orders: an order-L filter
    * stores moments 0..L, and summing only 0..M for M < L gives exactly the reconstruction
-   * an order-M filter would have produced, because the Legendre moments are independent
-   * of the truncation order. That makes an order study free of extra Monte Carlo runs,
-   * and keeps the comparison on identical statistics.
+   * an order-M filter would have produced.
    */
-  if (isParamValid("max_order"))
+  if (isParamValid("max_reconstruction_order"))
   {
-    const auto requested = getParam<unsigned int>("max_order");
+    const auto requested = getParam<unsigned int>("max_reconstruction_order");
     if (requested > _order)
-      paramError("max_order",
-                 "'max_order' (" + Moose::stringify(requested) +
+      paramError("max_reconstruction_order",
+                 "'max_reconstruction_order' (" + Moose::stringify(requested) +
                      ") cannot exceed the order of the filter '" + _legendre_filter->name() +
                      "' (" + Moose::stringify(_order) +
                      "), which only tallied moments up to "
@@ -204,8 +202,9 @@ SpatialLegendreAux::computeValue()
 {
   /**
    * Evaluate at the current quadrature point so that the (continuous) expansion can be
-   * projected onto higher-order variables. For CONSTANT MONOMIAL variables there is a single
-   * quadrature point at the element centroid, which recovers a centroid evaluation.
+   * projected onto higher-order variables. For example, for a CONSTANT MONOMIAL variable
+   * there is a single quadrature point at the element centroid, which recovers a centroid
+   * evaluation.
    */
   const Point pt = _openmc_problem->transformPoint(_q_point[_qp]) * _openmc_problem->scaling();
   const Real x = pt(_axis);
@@ -213,9 +212,8 @@ SpatialLegendreAux::computeValue()
   /**
    * Read the limits from the filter on every evaluation rather than caching them at
    * construction. A filter using 'use_displaced_mesh' re-derives its limits from the [Mesh] each
-   * time the tallies are re-initialized, so a cached copy goes stale as soon as the domain
-   * deforms. That previously made the reconstruction return zero in the outermost elements
-   * (which had expanded past the initial limits), silently losing part of the score.
+   * time the tallies are re-initialized, so a cached copy would go stale as soon as the domain
+   * deforms.
    */
   const Real min = _legendre_filter->getMinimum();
   const Real max = _legendre_filter->getMaximum();

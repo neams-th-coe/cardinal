@@ -157,7 +157,8 @@
     # floating point roundoff, so the differences are golded as exact zeros.
     abs_zero = 1e-12
     requirement = "The system shall support truncating a spatial Legendre reconstruction below "
-                  "the order the filter tallied with 'max_order'. Because the Legendre moments do "
+                  "the order the filter tallied with 'max_reconstruction_order'. Because the "
+                  "Legendre moments do "
                   "not depend on the truncation order, truncating an order-3 expansion at order 0 "
                   "shall exactly reproduce an independently tallied order-0 expansion of the same "
                   "score, while still differing from the untruncated order-3 reconstruction."
@@ -166,9 +167,9 @@
   [max_order_exceeds_filter]
     type = RunException
     input = max_order.i
-    cli_args = 'AuxKernels/reconstruct_truncated/max_order=4'
-    expect_err = "'max_order' \(4\) cannot exceed the order of the filter 'SpatialLegendre' \(3\), "
-                 "which only tallied moments up to that order"
+    cli_args = 'AuxKernels/reconstruct_truncated/max_reconstruction_order=4'
+    expect_err = "'max_reconstruction_order' \(4\) cannot exceed the order of the filter "
+                 "'SpatialLegendre' \(3\), which only tallied moments up to that order"
     requirement = "The system shall error if a spatial Legendre reconstruction is truncated at an "
                   "order above the order the filter tallied, for which no moments exist."
     capabilities = 'openmc'
@@ -178,7 +179,7 @@
     input = max_order.i
     # A distinct 'file_base' keeps this from overwriting the CSV the 'max_order' CSVDiff
     # test compares, since both run the same input concurrently.
-    cli_args = 'AuxKernels/reconstruct_truncated/max_order=3
+    cli_args = 'AuxKernels/reconstruct_truncated/max_reconstruction_order=3
                 Outputs/file_base=max_order_equal_out'
     requirement = "The system shall permit truncating a spatial Legendre reconstruction at exactly "
                   "the order the filter tallied, which retains every moment."

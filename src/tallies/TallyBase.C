@@ -298,8 +298,7 @@ TallyBase::TallyBase(const InputParameters & parameters)
                      " requires an analog estimator! Please ensure 'estimator' is set to analog.");
 
     // OpenMC scores spatial Legendre filters at the particle's position, which is only
-    // meaningful for collision and analog estimators (a tracklength estimator would score
-    // the entire track length at the end point of the track).
+    // meaningful for collision and analog estimators (tracklength estimator not implemented)
     if (dynamic_cast<SpatialLegendreFilter *>(f.get()) &&
         _estimator != openmc::TallyEstimator::COLLISION &&
         _estimator != openmc::TallyEstimator::ANALOG)

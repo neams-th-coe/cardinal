@@ -123,7 +123,7 @@ SpatialLegendreFilter::limitsFromMesh() const
   const auto & mesh = moose_mesh.getMesh();
 
   // When restricted to a set of blocks, only those elements contribute to the extent;
-  // this is how an element-local expansion is built.
+  // this is how a subdomain-local expansion is built.
   std::set<SubdomainID> blocks;
   if (isParamValid("block"))
   {

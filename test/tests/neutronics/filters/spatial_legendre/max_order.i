@@ -1,5 +1,5 @@
-# Verifies 'max_order', which truncates the reconstruction below the order the filter
-# tallied.
+# Verifies 'max_reconstruction_order', which truncates the reconstruction below the
+# order the filter tallied.
 #
 # The defining property is that Legendre moments do not depend on where the series is
 # truncated: an order-L filter stores moments 0..L, so summing only 0..M (for M < L)
@@ -7,7 +7,7 @@
 # checked here without a second Monte Carlo run, by comparing two auxkernels reading the
 # same order-3 tally:
 #
-#   * 'truncated'  : the order-3 filter evaluated with 'max_order = 0'
+#   * 'truncated'  : the order-3 filter evaluated with 'max_reconstruction_order = 0'
 #   * 'full'       : the order-3 filter evaluated with every moment
 #
 # and separately confirming that 'truncated' matches an independent order-0 expansion
@@ -65,7 +65,7 @@
       score = 'kappa_fission'
       block = '100 200'
     []
-    # The order-3 expansion which 'max_order' truncates.
+    # The order-3 expansion which 'max_reconstruction_order' truncates.
     [Expansion]
       type = CellTally
       score = 'scatter'
@@ -132,7 +132,7 @@
     tally = Expansion
     filter = SpatialLegendre
     normalization = volumetric
-    max_order = 0
+    max_reconstruction_order = 0
     execute_on = 'timestep_end'
   []
   # The same tally with all moments retained.
@@ -201,9 +201,10 @@
     execute_on = 'timestep_end'
   []
 
-  # 'max_order' must actually change the result: the truncated order-0 series must differ
-  # from the full order-3 series. Without this, the test above would still pass if
-  # 'max_order' were silently ignored AND the higher moments happened to be negligible.
+  # 'max_reconstruction_order' must actually change the result: the truncated order-0
+  # series must differ from the full order-3 series. Without this, the test above would
+  # still pass if 'max_reconstruction_order' were silently ignored AND the higher moments
+  # happened to be negligible.
   [truncation_changes_result]
     type = ParsedPostprocessor
     pp_names = 'int_truncated int_full'
