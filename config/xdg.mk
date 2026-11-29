@@ -26,10 +26,10 @@ build_xdg: | $(XDG_BUILDDIR)/Makefile
 	rm -rf $(CONTRIB_INSTALL_DIR)/lib/cmake/fmt \
 				 $(CONTRIB_INSTALL_DIR)/lib/pkgconfig/fmt.pc \
 				 $(CONTRIB_INSTALL_DIR)/lib/libfmt.a
-	make VERBOSE=1 -C $(XDG_BUILDDIR) install
+	$(MAKE) VERBOSE=1 -C $(XDG_BUILDDIR) install
 
 cleanall_xdg: | $(XDG_BUILDDIR)/Makefile
-	make -C $(XDG_BUILDDIR) clean
+	$(MAKE) -C $(XDG_BUILDDIR) clean
 
 clobber_xdg:
 	rm -rf $(XDG_LIB) $(XDG_BUILDDIR) $(XDG_INSTALL_DIR)
