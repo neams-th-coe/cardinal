@@ -41,9 +41,9 @@ public:
   virtual void resetTally() override;
 
   /**
-   * A function which gathers the sums and means from all tallies linked to this tally. MeshTallyBase
-   * overrides this function to gather global tallies for spatially replicated mesh tallies 
-   * (e.g. pebbles in a pebble bed reactor).
+   * A function which gathers the sums and means from all tallies linked to this tally.
+   * MeshTallyBase overrides this function to gather global tallies for spatially replicated mesh
+   * tallies (e.g. pebbles in a pebble bed reactor).
    */
   virtual void gatherLinkedSum() override;
 
@@ -53,9 +53,9 @@ public:
   virtual void relaxAndNormalizeTally(bool is_relaxation_allowed) override;
 
   /**
-   * A function to return if this object is adding a global tally. MeshTallyBase modifies this behavior
-   * to add a single global tally for spatially replicated mesh tallies (e.g. pebbles in a pebble bed reactor) 
-   * which then communicate with tally linkages.
+   * A function to return if this object is adding a global tally. MeshTallyBase modifies this
+   * behavior to add a single global tally for spatially replicated mesh tallies (e.g. pebbles in a
+   * pebble bed reactor) which then communicate with tally linkages.
    */
   virtual bool addingGlobalTally() const override { return _needs_global_tally && _instance == 0; }
 
