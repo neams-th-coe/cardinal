@@ -1,7 +1,7 @@
 [Mesh]
   [sphere]
     type = FileMeshGenerator
-    file = ../meshes/sphere.e
+    file = ../meshes/hex_cube.e
   []
   [solid_ids]
     type = SubdomainIDGenerator
@@ -38,10 +38,20 @@
     type = ElementIntegralVariablePostprocessor
     variable = kappa_fission
   []
+  [pebble_1_pd_1]
+    type = PointValue
+    variable = kappa_fission
+    point = '0.0 0.0 0.75'
+  []
+  [pebble_1_pd_2]
+    type = PointValue
+    variable = kappa_fission
+    point = '0.0 0.0 -0.75'
+  []
 []
 
 [Outputs]
   execute_on = final
-  exodus = true
+  csv = true
   hide = 'temp cell_instance cell_id'
 []
