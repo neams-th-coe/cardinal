@@ -37,12 +37,13 @@ public:
    */
   virtual std::pair<unsigned int, openmc::Filter *> spatialFilter() override;
 
-  /// A function to reset the tally. MeshTally overrides this function to delete the OpenMC mesh.
+  /// A function to reset the tally. MeshTallyBase overrides this function to delete the OpenMC mesh.
   virtual void resetTally() override;
 
   /**
-   * A function which gathers the sums and means from all tallies linked to this tally. MeshTally
-   * overrides this function to gather global tallies for distributed mesh tallies.
+   * A function which gathers the sums and means from all tallies linked to this tally. MeshTallyBase
+   * overrides this function to gather global tallies for spatially replicated mesh tallies 
+   * (e.g. pebbles in a pebble bed reactor).
    */
   virtual void gatherLinkedSum() override;
 
@@ -52,15 +53,15 @@ public:
   virtual void relaxAndNormalizeTally(bool is_relaxation_allowed) override;
 
   /**
-   * A function to return if this object is adding a global tally. MeshTally modifies this behavior
-   * to add a single global tally for distributed mesh tallies (which then communicate with
-   * tally linkages).
+   * A function to return if this object is adding a global tally. MeshTallyBase modifies this behavior
+   * to add a single global tally for spatially replicated mesh tallies (e.g. pebbles in a pebble bed reactor) 
+   * which then communicate with tally linkages.
    */
   virtual bool addingGlobalTally() const override { return _needs_global_tally && _instance == 0; }
 
 protected:
   /**
-   * A virtual function derived classes should override to return OpenMC unstructured mesh
+   * A virtual function derived classes should override to return an OpenMC unstructured mesh
    * created by the class.
    * @return the index in the openmc::mesh array for the mesh added by the derived class
    */
@@ -199,8 +200,6 @@ protected:
    * is used to extract the tallies and put on the application's mesh in preparation for
    * a transfer to another MOOSE app. If not set, this indicates that tallying will be
    * performed directly on the [Mesh].
-   * TODO: allow the mesh to not be identical, both in terms of using different units
-   * and more general differences like not having a particular phase present
    */
   const std::string * _mesh_template_filename = nullptr;
 
