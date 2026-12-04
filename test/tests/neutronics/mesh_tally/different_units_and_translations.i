@@ -83,20 +83,35 @@
     variable = kappa_fission
     block = '300'
   []
-  [pebble_1_pd]
+  [pebble_1_pd_1]
     type = PointValue
     variable = kappa_fission
-    point = '0.0 0.0 0.0'
+    point = '0.0 0.0 0.0075'
   []
-  [pebble_2_pd]
+  [pebble_1_pd_2]
     type = PointValue
     variable = kappa_fission
-    point = '0.0 0.0 0.04'
+    point = '0.0 0.0 -0.0075'
   []
-  [pebble_3_pd]
+  [pebble_2_pd_1]
     type = PointValue
     variable = kappa_fission
-    point = '0.0 0.0 0.08'
+    point = '0.0 0.0 0.0475'
+  []
+  [pebble_2_pd_2]
+    type = PointValue
+    variable = kappa_fission
+    point = '0.0 0.0 0.0325'
+  []
+  [pebble_3_pd_1]
+    type = PointValue
+    variable = kappa_fission
+    point = '0.0 0.0 0.0875'
+  []
+  [pebble_3_pd_2]
+    type = PointValue
+    variable = kappa_fission
+    point = '0.0 0.0 0.0725'
   []
 []
 

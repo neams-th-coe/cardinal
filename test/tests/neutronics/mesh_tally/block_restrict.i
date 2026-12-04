@@ -67,10 +67,15 @@
 []
 
 [Postprocessors]
-  [pebble_2_pd]
+  [pebble_2_pd_1]
     type = PointValue
     variable = kappa_fission
-    point = '0.0 0.0 4.0'
+    point = '0.0 0.0 4.75'
+  []
+  [pebble_2_pd_2]
+    type = PointValue
+    variable = kappa_fission
+    point = '0.0 0.0 3.25'
   []
 []
 

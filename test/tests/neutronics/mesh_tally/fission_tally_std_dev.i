@@ -42,15 +42,16 @@
   [heat_source_at_pt]
     type = PointValue
     variable = kappa_fission
-    point = '0.896826 0.189852 0.608855' # centroid of first element in mesh
+    point = '0.0 0.0 0.75' # centroid of first element in mesh
   []
   [std_dev_at_pt]
     type = PointValue
     variable = kappa_fission_std_dev
-    point = '0.896826 0.189852 0.608855'
+    point = '0.0 0.0 0.75'
   []
 []
 
 [Outputs]
   csv = true
+  execute_on = final
 []

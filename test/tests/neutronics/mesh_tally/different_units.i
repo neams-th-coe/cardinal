@@ -43,10 +43,15 @@
     type = ElementIntegralVariablePostprocessor
     variable = kappa_fission
   []
-  [pebble_1_pd]
+  [pebble_1_pd_1]
     type = PointValue
     variable = kappa_fission
-    point = '0.0 0.0 0.0'
+    point = '0.0 0.0 0.0075'
+  []
+  [pebble_1_pd_2]
+    type = PointValue
+    variable = kappa_fission
+    point = '0.0 0.0 -0.0075'
   []
 []
 
