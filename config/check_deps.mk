@@ -47,8 +47,14 @@ IAPWS95_CONTENT    := $(shell ls $(IAPWS95_DIR) 2> /dev/null)
 
 # convert ENABLE_NEK, ENABLE_OPENMC, ENABLE_DOUBLE_DOWN, ENABLE_XDG, and ENABLE_DAGMC to
 # consistent truthy value
+ifeq ($(ENABLE_XDG),$(filter $(ENABLE_XDG), true yes on 1 TRUE YES ON))
+  ENABLE_XDG := yes
+endif
 ifeq ($(ENABLE_OPENMC),$(filter $(ENABLE_OPENMC), true yes on 1 TRUE YES ON))
   ENABLE_OPENMC := yes
+  ifneq ($(ENABLE_XDG), yes)
+    $(warning $n"***WARNING***: You are compiling Cardinal with OpenMC but without XDG. For unstructured mesh tallies, XDG can yield speedups of ~3x and is highly recommended."$n)
+  endif
 endif
 ifeq ($(ENABLE_NEK),$(filter $(ENABLE_NEK), true yes on 1 TRUE YES ON))
   ENABLE_NEK := yes
@@ -61,9 +67,6 @@ ifeq ($(ENABLE_DAGMC),$(filter $(ENABLE_DAGMC), true yes on 1 TRUE YES ON))
   ifneq ($(ENABLE_DOUBLE_DOWN), yes)
     $(warning $n"***WARNING***: You are compiling Cardinal with DAGMC but without Double-Down. For mesh-based geometries, Double-Down can yield speedups of ~100x and is highly recommended."$n)
   endif
-endif
-ifeq ($(ENABLE_XDG),$(filter $(ENABLE_XDG), true yes on 1 TRUE YES ON))
-  ENABLE_XDG := yes
 endif
 
 ifeq ($(ENABLE_OPENMC), yes)
@@ -194,6 +197,8 @@ ifeq ($(NEED_EMBREE), yes)
 	ifneq (,$(findstring +,$(EMBREE_status)))
 		$(warning $n"***WARNING***: Your Embree submodule is not pointing to the commit tied to Cardinal.$n                To fetch the paired commit, use ./scripts/get-dependencies.sh"$n)
 	endif
+else
+  $(info Ignoring Embree as neither XDG or Double-Down are enabled.)
 endif
 
 ifneq ($(SAM_CONTENT),)

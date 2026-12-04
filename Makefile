@@ -337,7 +337,7 @@ else
 
   ifneq ($(ENABLE_XDG), ON)
     build_embree:
-    	$(info Skipping Embree build because ENABLE_DAGMC is not set to 'yes')
+    	$(info Skipping Embree build because ENABLE_DOUBLE_DOWN or ENABLE_XDG are not set to 'yes')
   endif
 
   build_moab:
@@ -351,7 +351,7 @@ ifeq ($(ENABLE_DOUBLE_DOWN), OFF)
 
   ifneq ($(ENABLE_XDG), ON)
     build_embree:
-    	$(info Skipping Embree build because ENABLE_DOUBLE_DOWN is not set to 'yes')
+    	$(info Skipping Embree build because ENABLE_DOUBLE_DOWN or ENABLE_XDG are not set to 'yes')
 	endif
 endif
 
