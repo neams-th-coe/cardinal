@@ -1,5 +1,7 @@
 [Tests]
-  design = 'MeshTally.md'
+  design = 'MeshTally.md XDGMeshTally.md'
+  issues = '#1308'
+
   [incorrect_scaling]
     type = RunException
     input = incorrect_scaling.i
@@ -31,5 +33,20 @@
     requirement = "The system shall error if a tracklength estimator is attempted with unstructured mesh tallies, "
                   "since this capability is not supported in libMesh."
     capabilities = 'openmc'
+  []
+  [invalid_mirror_dim]
+    type = RunException
+    input = incorrect_dim.i
+    expect_err = "Mesh tallies currently require that the [Mesh] be 3D!"
+    requirement = "The system shall error if a non-3D mesh is provided to a MeshTally."
+    capabilities = 'openmc'
+  []
+  [xdg_invalid_mirror_dim]
+    type = RunException
+    input = incorrect_dim.i
+    cli_args = 'Problem/Tallies/Mesh/type=XDGMeshTally'
+    expect_err = "Mesh tallies currently require that the [Mesh] be 3D!"
+    requirement = "The system shall error if a non-3D mesh is provided to an XDGMeshTally."
+    capabilities = 'xdg'
   []
 []

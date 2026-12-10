@@ -104,7 +104,7 @@
     requirement = "The heat source shall be tallied on an unstructured mesh and normalized against "
                   "a global tally when multiple identical meshes are used. The integral power in this "
                   "tally exactly matches the power in an equivalent cell tally as the mesh used covers "
-                  "the entire fissile region. "This OpenMC model contains three fissile pebbles, and "
+                  "the entire fissile region. This OpenMC model contains three fissile pebbles, and "
                   "the test only tallies over a single pebble to test global normalization."
     capabilities = 'openmc'
   []

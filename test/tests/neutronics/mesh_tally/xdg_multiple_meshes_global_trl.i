@@ -148,5 +148,4 @@
 [Outputs]
   execute_on = final
   csv = true
-  hide = 'temp cell_instance cell_id'
 []

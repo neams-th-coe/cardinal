@@ -47,6 +47,9 @@ MeshTallyBase::MeshTallyBase(const InputParameters & parameters)
     _instance(getParam<unsigned int>("instance")),
     _use_dof_map(_is_adaptive || isParamValid("block"))
 {
+  if (_openmc_problem.getMooseMesh().dimension() != 3)
+    mooseError("Mesh tallies currently require that the [Mesh] be 3D!");
+
   // Error check the mesh template.
   if (_openmc_problem.getMooseMesh().getMesh().allow_renumbering())
     mooseError(
