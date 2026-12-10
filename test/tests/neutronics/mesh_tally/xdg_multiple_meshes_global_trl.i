@@ -39,10 +39,8 @@
 
 [Problem]
   type = OpenMCCellAverageProblem
-  temperature_blocks = '100 200 300'
   initial_properties = xml
   verbose = true
-  cell_level = 0
 
   power = 100.0
 

@@ -1,3 +1,4 @@
+# Any new mesh tally tests should be applied to both MeshTally (if applicable) and XDGMeshTally.
 [Tests]
   design = 'MeshTally.md'
 
@@ -67,7 +68,9 @@
     max_parallel = 32
     requirement = "The heat source shall be tallied on an unstructured mesh and normalized against "
                   "a global tally when a single mesh is used. The integral power in this tally exactly matches "
-                  "the power in an equivalent cell tally as the mesh used covers the entire fissile region."
+                  "the power in an equivalent cell tally as the mesh used covers the entire fissile region. "
+                  "This OpenMC model contains three fissile pebbles, and the test only tallies over a single "
+                  "pebble to test global normalization."
     capabilities = 'openmc'
   []
   [block_restrict]
@@ -101,7 +104,8 @@
     requirement = "The heat source shall be tallied on an unstructured mesh and normalized against "
                   "a global tally when multiple identical meshes are used. The integral power in this "
                   "tally exactly matches the power in an equivalent cell tally as the mesh used covers "
-                  "the entire fissile region."
+                  "the entire fissile region. "This OpenMC model contains three fissile pebbles, and "
+                  "the test only tallies over a single pebble to test global normalization."
     capabilities = 'openmc'
   []
   [different_units]
@@ -181,12 +185,15 @@
 
   # These tests are equivalent to the tests above, but use XDG instead of OpenMC's native libMesh tally. We gold against
   # results from OpenMC's native libMesh tally implementation.
+  # For any new mesh tally tests which get added, be sure to run the test both with MeshTally and XDGMeshTally.
   [xdg_no_coupling]
     type = CSVDiff
     input = no_coupling.i
     csvdiff = no_coupling_out.csv
     cli_args = 'Problem/Tallies/Mesh/type=XDGMeshTally Problem/Tallies/Mesh/estimator=collision'
-    requirement = "The system shall allow a mesh tally for coupling OpenMC, without any physics feedback."
+    requirement = "This test is identical to 'no_coupling', but uses the XDG backend instead of the "
+                  "OpenMC native libMesh tally. The tally results obtained when using the XDG backend "
+                  "agree perfectly with the results obtained with the libMesh backend."
     mesh_mode = 'replicated'
     capabilities = 'xdg'
   []
@@ -198,8 +205,9 @@
     # This test has very few particles, and OpenMC will error if there aren't any particles
     # on a particular process
     max_parallel = 32
-    requirement = "The heat source shall be tallied on an unstructured mesh and normalized against "
-                  "a local tally when a single mesh is used."
+    requirement = "This test is identical to 'one_mesh', but uses the XDG backend instead of the "
+                  "OpenMC native libMesh tally. The tally results obtained when using the XDG backend "
+                  "agree perfectly with the results obtained with the libMesh backend."
     capabilities = 'xdg'
   []
   [xdg_one_mesh_no_input_file]
@@ -210,9 +218,9 @@
     # This test has very few particles, and OpenMC will error if there aren't any particles
     # on a particular process
     max_parallel = 32
-    requirement = "This test is nearly identical to one_mesh. The difference lies in having no mesh_template "
-                  "in the input file. Without one, the system should be able to directly tally on a moose "
-                  "mesh instead of a file "
+    requirement = "This test is identical to 'one_mesh_no_input_file', but uses the XDG backend instead of the "
+                  "OpenMC native libMesh tally. The tally results obtained when using the XDG backend "
+                  "agree perfectly with the results obtained with the libMesh backend."
     capabilities = 'xdg'
   []
   [xdg_scaling]
@@ -220,12 +228,9 @@
     input = scaling_mm.i
     csvdiff = scaling_mm_out.csv
     cli_args = 'Problem/Tallies/Mesh/type=XDGMeshTally Problem/Tallies/Mesh/estimator=collision'
-    requirement = "The system shall allow users to use a mesh tally based on the mesh mirror with scaling. "
-                  "The gold file contains relative errors for an unscaled version of the test. The test "
-                  "itself scales the mesh down in the mesh block, and scales it back up with 'scaling'. "
-                  "If 'scaling' is not applied to the mesh mirror, the relative errors will change due "
-                  "to the difference in element volumes. The min/max values in the gold files are manually "
-                  "converted from W/cm^3 (no scaling) to W/m^3 (scaled)."
+    requirement = "This test is identical to 'scaling', but uses the XDG backend instead of the "
+                  "OpenMC native libMesh tally. The tally results obtained when using the XDG backend "
+                  "agree perfectly with the results obtained with the libMesh backend."
     mesh_mode = 'replicated'
     capabilities = 'xdg'
   []
@@ -237,10 +242,9 @@
     # This test has very few particles, and OpenMC will error if there aren't any particles
     # on a particular process
     max_parallel = 32
-    requirement = "The heat source shall be tallied on an unstructured mesh and normalized against "
-                  "a global tally when a single mesh is used. The integral power in this tally "
-                  "exactly matches the power in an equivalent cell tally as the mesh used covers "
-                  "the entire fissile region."
+    requirement = "This test is identical to 'one_mesh_global', but uses the XDG backend instead of the "
+                  "OpenMC native libMesh tally. The tally results obtained when using the XDG backend "
+                  "agree perfectly with the results obtained with the libMesh backend."
     capabilities = 'xdg'
   []
   [xdg_multiple_meshes]
@@ -251,8 +255,9 @@
     # This test has very few particles, and OpenMC will error if there aren't any particles
     # on a particular process
     max_parallel = 32
-    requirement = "The heat source shall be tallied on an unstructured mesh and normalized against "
-                  "a local tally when multiple identical meshes are used."
+    requirement = "This test is identical to 'multiple_meshes', but uses the XDG backend instead of the "
+                  "OpenMC native libMesh tally. The tally results obtained when using the XDG backend "
+                  "agree perfectly with the results obtained with the libMesh backend."
     capabilities = 'xdg'
   []
   [xdg_multiple_meshes_global]
@@ -263,10 +268,9 @@
     # This test has very few particles, and OpenMC will error if there aren't any particles
     # on a particular process
     max_parallel = 32
-    requirement = "The heat source shall be tallied on an unstructured mesh and normalized against "
-                  "a global tally when multiple identical meshes are used. The integral power in this "
-                  "tally exactly matches the power in an equivalent cell tally as the mesh used covers "
-                  "the entire fissile region."
+    requirement = "This test is identical to 'multiple_meshes_global', but uses the XDG backend instead of the "
+                  "OpenMC native libMesh tally. The tally results obtained when using the XDG backend "
+                  "agree perfectly with the results obtained with the libMesh backend."
     capabilities = 'xdg'
   []
   [xdg_different_units]
@@ -277,8 +281,9 @@
     # This test has very few particles, and OpenMC will error if there aren't any particles
     # on a particular process
     max_parallel = 32
-    requirement = "The heat source shall be correctly projected onto a [Mesh] in units of meters "
-                  "when the tally mesh template is in units of centimeters."
+    requirement = "This test is identical to 'different_units', but uses the XDG backend instead of the "
+                  "OpenMC native libMesh tally. The tally results obtained when using the XDG backend "
+                  "agree perfectly with the results obtained with the libMesh backend."
     capabilities = 'xdg'
   []
   [xdg_different_units_and_translations]
@@ -289,10 +294,9 @@
     # This test has very few particles, and OpenMC will error if there aren't any particles
     # on a particular process
     max_parallel = 32
-    requirement = "The heat source shall be correctly projected onto a [Mesh] in units of meters "
-                  "when the tally mesh template and translations are in units of centimeters. "
-                  "The output was compared against the multiple_meshes case, which used an input "
-                  "entirely specified in terms of centimeters."
+    requirement = "This test is identical to 'different_units_and_translations', but uses the XDG backend instead of the "
+                  "OpenMC native libMesh tally. The tally results obtained when using the XDG backend "
+                  "agree perfectly with the results obtained with the libMesh backend."
     capabilities = 'xdg'
   []
   [xdg_fission_tally_std_dev]
@@ -303,8 +307,9 @@
     # This test has very few particles, and OpenMC will error if there aren't any particles
     # on a particular process
     max_parallel = 32
-    requirement = "The fission tally standard deviation shall be output correctly for unstructured "
-                  "mesh tallies."
+    requirement = "This test is identical to 'xdg_fission_tally_std_dev', but uses the XDG backend instead of the "
+                  "OpenMC native libMesh tally. The tally results obtained when using the XDG backend "
+                  "agree perfectly with the results obtained with the libMesh backend."
     capabilities = 'xdg'
   []
 
@@ -329,7 +334,7 @@
     type = RunApp
     input = xdg_no_unsupported.i
     cli_args = '--mesh-only'
-    requirement = "The system shall be able to generate a mixed TET4/HEX8 mesh to mesh template errors in XDG."
+    requirement = "The system shall be able to generate a mixed TET4/HEX8 mesh to test mesh template errors in XDG."
     capabilities = 'xdg'
   []
   [xdg_hex_tet_only_from_file]
