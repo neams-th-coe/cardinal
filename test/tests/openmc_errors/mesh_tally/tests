@@ -37,7 +37,7 @@
   [invalid_mirror_dim]
     type = RunException
     input = incorrect_dim.i
-    expect_err = "Mesh tallies currently require that the [Mesh] be 3D!"
+    expect_err = "Mesh tallies currently require that the \[Mesh\] be 3D!"
     requirement = "The system shall error if a non-3D mesh is provided to a MeshTally."
     capabilities = 'openmc'
   []
@@ -45,7 +45,7 @@
     type = RunException
     input = incorrect_dim.i
     cli_args = 'Problem/Tallies/Mesh/type=XDGMeshTally'
-    expect_err = "Mesh tallies currently require that the [Mesh] be 3D!"
+    expect_err = "Mesh tallies currently require that the \[Mesh\] be 3D!"
     requirement = "The system shall error if a non-3D mesh is provided to an XDGMeshTally."
     capabilities = 'xdg'
   []
