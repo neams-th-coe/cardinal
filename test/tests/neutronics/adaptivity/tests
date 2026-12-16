@@ -56,14 +56,15 @@
   issues = '#1308'
   design = 'XDGMeshTally.md'
 
-  [xdg_amr_unsupported]
-    type = RunException
+  [xdg_adaptive_mesh]
+    type = Exodiff
     input = mesh.i
     cli_args = "Problem/Tallies/Mesh/type=XDGMeshTally"
+    exodiff = mesh_out.e
     mesh_mode = 'replicated'
-    expect_err = "XDG mesh tallies do not support adaptive mesh refinement at present!"
-    requirement = "The system shall error if the user attempts to use AMR with XDG mesh tallies. "
-                  "This error message may be removed once XDG supports AMR"
+    requirement = "This test is identical to 'adaptive_mesh', but uses the XDG backend instead of the "
+                  "OpenMC native libMesh tally. The tally results obtained when using the XDG backend "
+                  "agree perfectly with the results obtained with the libMesh backend."
     capabilities = 'xdg'
   []
 []
