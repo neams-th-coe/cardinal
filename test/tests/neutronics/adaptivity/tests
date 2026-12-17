@@ -10,9 +10,9 @@
     capabilities = 'openmc'
   []
   [adaptive_mesh]
-    type = Exodiff
+    type = CSVDiff
     input = mesh.i
-    exodiff = mesh_out.e
+    csvdiff = mesh_out.csv
     mesh_mode = 'replicated'
     requirement = "The system shall allow problems which contain adaptivity on the mesh mirror for mesh tallies."
     capabilities = 'openmc'
@@ -57,10 +57,10 @@
   design = 'XDGMeshTally.md'
 
   [xdg_adaptive_mesh]
-    type = Exodiff
+    type = CSVDiff
     input = mesh.i
     cli_args = "Problem/Tallies/Mesh/type=XDGMeshTally"
-    exodiff = mesh_out.e
+    csvdiff = mesh_out.csv
     mesh_mode = 'replicated'
     requirement = "This test is identical to 'adaptive_mesh', but uses the XDG backend instead of the "
                   "OpenMC native libMesh tally. The tally results obtained when using the XDG backend "
