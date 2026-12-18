@@ -33,7 +33,6 @@ conda activate moose
 cd $HOME
 git clone https://github.com/neams-th-coe/cardinal.git
 cd cardinal
-export HDF5_ROOT=$CONDA_PREFIX
 export LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH
 cmake -S . -B build -DENABLE_NEK=OFF
 cmake --build build -j8
@@ -261,8 +260,12 @@ cmake -S . -B build -DPETSC_DIR=/opt/petsc -DLIBMESH_DIR=/opt/libmesh -DWASP_DIR
 
 `PETSC_DIR`, `LIBMESH_DIR`, and `WASP_DIR` are independent of each other, with one exception:
 a pre-built `LIBMESH_DIR` was compiled against some specific PETSc, so `LIBMESH_DIR` requires
-`PETSC_DIR` to also be given. `HDF5_ROOT` defaults to a location derived from `PETSC_DIR`
-(matching the Makefile workflow's own default) and can also be set explicitly if needed.
+`PETSC_DIR` to also be given.
+
+`HDF5_ROOT` defaults to a location derived from `PETSC_DIR` --
+`PETSC_DIR` itself when PETSc is pre-built (e.g. a container's or MOOSE's conda environment's own
+flat install), or `PETSC_DIR/PETSC_ARCH` when PETSc is built from source here -- and can also be
+set explicitly if needed.
 
 If you're building one of these from source and need to pass it something not already covered
 by another CMake option (an extra `--with-...` PETSc configure flag, say), `PETSC_SCRIPT_ARGS`,
