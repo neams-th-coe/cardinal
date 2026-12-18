@@ -25,11 +25,9 @@ include(CardinalNek5000Tools)
 # cmake/CardinalCheckContainer.cmake for what these catch and why.
 include(CardinalContainerChecks)
 
-# The final "hand off to make" step (below) relies on the $(MAKE) recursive-
-# invocation convention so it shares the *same* jobserver `cmake --build -jN`
-# (or plain `make -jN` in this build dir) already establishes, rather than
-# this CMakeLists.txt guessing a parallelism number of its own. That
-# convention is specific to the Makefiles generator.
+# The final "hand off to make" step (below) shares the same jobserver
+# `cmake --build -jN` establishes, via the $(MAKE) recursive-invocation
+# convention -- specific to the Makefiles generator.
 if(NOT CMAKE_GENERATOR MATCHES "Makefiles")
   message(FATAL_ERROR
     "Cardinal's CMake superbuild requires a Makefiles generator (got "
@@ -66,12 +64,10 @@ if(ENABLE_AMGX AND NOT ENABLE_CUDA)
 endif()
 
 # NekRS's own bundled HYPRE builds a CUDA/HIP device variant whenever
-# ENABLE_CUDA/ENABLE_HIP is on (cmake/hypre.cmake:
-# `if(ENABLE_HYPRE_GPU AND (OCCA_CUDA_ENABLED OR OCCA_HIP_ENABLED))`),
-# defaulting ON regardless of caller. This can fail to build against a
-# given GPU toolchain independent of anything Cardinal or this superbuild
-# controls, so expose it as its own option rather than hand-editing
-# config/nekrs.mk's CMake flags -- see doc/content/cmake_details.md for
+# ENABLE_CUDA/ENABLE_HIP is on (cmake/hypre.cmake), defaulting ON regardless of
+# caller. This can fail to build against a given GPU toolchain independent of
+# anything this superbuild controls, so expose it as its own option rather than
+# hand-editing config/nekrs.mk's flags -- see doc/content/cmake_details.md for
 # known cases.
 option(ENABLE_HYPRE_GPU "Build NekRS's bundled HYPRE with GPU (CUDA/HIP) device support" ON)
 
@@ -81,17 +77,14 @@ option(ENABLE_HYPRE_GPU "Build NekRS's bundled HYPRE with GPU (CUDA/HIP) device 
 # rather than a fixed ON/OFF.
 option(ENABLE_NEK5000_TOOLS "Build Nek5000's own mesh tools (genbox, genmap, ...)" ${ENABLE_NEK})
 
-# Not tools/maketools' own "core" keyword (genmap, genbox, n2to3,
-# reatore2, nekmerge) -- despite needing nothing beyond a C/Fortran
-# compiler, none of those are actually used anywhere in Cardinal's own
-# docs/tutorials. exo2nek/gmsh2nek (Exodus/Gmsh -> NekRS's .re2 mesh
-# format) are the only two tools Cardinal's tutorials and doc/content/
-# nek_tools.md reference -- so that's the default here instead, even
-# though (unlike every other default in this superbuild) each of them
-# separately `wget`s a third-party source tarball during their own build
-# (maketools.inc's chk_web), needing network access, `wget`, and
-# `openssl` beyond what building them would otherwise require. Override
-# with "core", "all", or a specific space-separated tool list.
+# Not tools/maketools' own "core" keyword (genmap, genbox, n2to3, reatore2,
+# nekmerge) -- despite needing nothing beyond a C/Fortran compiler, none of those
+# are used anywhere in Cardinal's own docs/tutorials. exo2nek/gmsh2nek
+# (Exodus/Gmsh -> NekRS's .re2 format) are the only two Cardinal's tutorials and
+# doc/content/nek_tools.md reference -- the default here, even though each
+# separately `wget`s a source tarball during its build (maketools.inc's
+# chk_web), needing network access, `wget`, and `openssl`. Override with "core",
+# "all", or a specific space-separated tool list.
 set(NEK5000_TOOLS_LIST "exo2nek gmsh2nek" CACHE STRING "Which Nek5000 tools to build: \"core\", \"all\", or a space-separated list of tool names (see tools/maketools)")
 
 # tools/maketools' own MAXNEL: the largest number of elements a tool like
@@ -99,16 +92,12 @@ set(NEK5000_TOOLS_LIST "exo2nek gmsh2nek" CACHE STRING "Which Nek5000 tools to b
 set(NEK5000_TOOLS_MAXNEL "150000" CACHE STRING "Max number of elements Nek5000's tools are compiled to handle (maketools' own MAXNEL)")
 
 # PETSc's configure_petsc.sh always builds its downloaded OpenBLAS with
-# DYNAMIC_ARCH=1 -- kernels for every x86 microarchitecture it knows
-# about (Prescott, Core2, ..., Zen, SkylakeX, ...), auto-selected at
-# runtime via CPUID. Safe on a cluster where the build host and the
-# nodes you'll actually run on might differ, but much slower to build.
-# OFF (host-only, faster) by default here -- deliberately *not* matching
-# configure_petsc.sh's own DYNAMIC_ARCH=1 default, since the common case
-# for this build (a single workstation, or a container/allocation whose
-# build and run hosts are the same machine/CPU) doesn't need it; turn ON
-# with ccmake if the build host's CPU might not be representative of
-# every node you'll run on.
+# DYNAMIC_ARCH=1 -- kernels for every x86 microarchitecture it knows about,
+# auto-selected at runtime -- safe but much slower to build, needed only when
+# the build host might differ from the run hosts (e.g. a mixed-CPU cluster).
+# OFF (host-only, faster) by default here instead, since the common case for
+# this build (a workstation, or a container/allocation where build and run
+# hosts match) doesn't need it.
 option(OPENBLAS_DYNAMIC_ARCH
   "Build PETSc's OpenBLAS for many x86 microarchitectures (portable across mixed-CPU clusters, slower); OFF builds only for the host's own CPU" OFF)
 
@@ -211,70 +200,54 @@ endif()
 # Layout
 #
 # Everything -- mirrored app source, contrib/<dep>, build/<dep>, install/ --
-# lives directly in the CMake build tree, so the result of a CMake build
-# looks like the result of an in-tree Makefile build (cardinal-opt, lib/,
-# src/, ... right at the top), not nested inside an extra subdirectory. The
-# one real collision this creates is Cardinal's own hand-written top-level
-# Makefile against CMake's own generated one of the same name; mirror_source
-# (below) resolves that by mirroring everything else normally but copying
+# lives directly in the CMake build tree, so the result looks like an in-tree
+# Makefile build (cardinal-opt, lib/, src/, ... right at the top), not nested
+# inside an extra subdirectory. The one real collision this creates is
+# Cardinal's own hand-written top-level Makefile against CMake's own generated
+# one of the same name; mirror_source (below) resolves that by copying
 # Makefile itself under a different name (Makefile.cardinal), and the final
-# "cardinal" target invokes that explicitly via `$(MAKE) -f Makefile.cardinal`.
+# "cardinal" target invokes that via `$(MAKE) -f Makefile.cardinal`.
 # -----------------------------------------------------------------------------
 set(CARDINAL_STAGE_DIR   ${CMAKE_BINARY_DIR})
 
 # CARDINAL_INSTALL_DIR is nekRS/OpenMC/MOAB/Embree/double-down/DAGMC/
-# nuclear_data's shared install prefix -- but deliberately a *fixed*,
-# build-tree-local path, not CMAKE_INSTALL_PREFIX, and not user-facing at
-# all. Every one of those dependencies forwards it as their own
-# ExternalProject_Add -DCMAKE_INSTALL_PREFIX=..., which becomes part of
-# their CONFIGURE_COMMAND -- and ExternalProject_Add stamps/reconfigures
-# based on a hash of that whole command. If this tracked CMAKE_INSTALL_
-# PREFIX instead, changing where the user wants the *final* result to end
-# up (e.g. via ccmake) would silently change every dependency's own
-# CMAKE_ARGS too, forcing a full reconfigure+rebuild of all of them just
-# to relocate an already-good build -- exactly the "changing the install
-# directory makes the build go stale" trap CMAKE_INSTALL_PREFIX is meant
-# to avoid (a real, plain CMake install prefix is never consulted at
-# build time, only at `cmake --install`/`--target install` time). See
-# "Installing the app itself" below for how CMAKE_INSTALL_PREFIX (the
-# real, user-facing, ccmake-editable prefix -- left alone during the
-# ordinary build, exactly like any other CMake project) is actually used:
-# only as the *destination* of a copy of this staging tree, done once,
-# on demand, at install time.
+# nuclear_data's shared install prefix -- a fixed, build-tree-local path, not
+# CMAKE_INSTALL_PREFIX, and not user-facing. Every one of those dependencies
+# forwards it as their own ExternalProject_Add -DCMAKE_INSTALL_PREFIX=...,
+# part of their CONFIGURE_COMMAND -- and ExternalProject_Add stamps/
+# reconfigures based on a hash of that whole command. Tracking
+# CMAKE_INSTALL_PREFIX instead would make changing where the user wants the
+# final result (e.g. via ccmake) silently change every dependency's own
+# CMAKE_ARGS too, forcing a full reconfigure+rebuild of all of them just to
+# relocate an already-good build -- exactly the trap CMAKE_INSTALL_PREFIX is
+# meant to avoid (it's never consulted at build time, only at
+# `cmake --install`). See "Installing the app itself" below for how
+# CMAKE_INSTALL_PREFIX is actually used: only as the destination of a copy of
+# this staging tree, done once, on demand, at install time.
 set(CARDINAL_INSTALL_DIR ${CARDINAL_STAGE_DIR}/install)
 
 # Mirror everything except the large, separately-managed submodules and
-# CMake/Make build byproducts, via CardinalMirrorSource.cmake -- see that
-# file for the exclude list and the full rationale behind it (including
-# why the list is computed fresh on every invocation rather than fixed at
-# configure time, and why a native Makefile build run in this same
-# checkout doesn't get mirrored on top of this build). Reruns every build
-# (add_custom_target has no tracked OUTPUT, so it's always considered out
-# of date) -- the same role as the manual `rsync -a` in SYNC_tmp/
-# SYNC_nvme, but automatic.
+# CMake/Make build byproducts, via CardinalMirrorSource.cmake -- see that file
+# for the exclude list and full rationale (including why the list is computed
+# fresh on every invocation, and why a native Makefile build run in this same
+# checkout doesn't get mirrored on top of this one). Reruns every build
+# (add_custom_target has no tracked OUTPUT) -- the same role as the manual
+# `rsync -a` in SYNC_tmp/SYNC_nvme, but automatic.
 #
-# unit/Makefile.unit is copied as an ordinary mirror_source build step,
-# same as Makefile.cardinal (below) -- it's real Cardinal source, so a
-# locally-edited unit/Makefile (or a fresh `git pull` picking up an
-# upstream change to it) should be picked up on the next build like any
-# other source file, not just on the next `cmake` reconfigure. This is
-# safe even though it's a build- rather than configure-time step
-# specifically because "cardinal-unit" DEPENDS the same dependency list
-# "cardinal" does (below), which includes mirror_source -- so CMake's own
-# dependency graph guarantees mirror_source has completed, and
-# unit/Makefile.unit already exists, before anything ever tries to
-# actually invoke it.
+# unit/Makefile.unit is copied as an ordinary mirror_source build step, same
+# as Makefile.cardinal below -- it's real Cardinal source, so a
+# locally-edited unit/Makefile (or an upstream change from `git pull`) should
+# be picked up on the next build, not just the next reconfigure. Safe as a
+# build- rather than configure-time step because "cardinal-unit" DEPENDS the
+# same list "cardinal" does (below), including mirror_source -- so CMake's
+# dependency graph guarantees it exists before anything tries to invoke it.
 #
 # cmake/UnitMakefile (the forwarder placed at unit/Makefile) is different:
-# unlike unit/Makefile.unit, it's *this superbuild's own* file (same
-# category as CMakeLists.txt/cmake/ itself, excluded from the mirror just
-# above for the same reason), entirely static -- it carries no
-# configuration-specific content at all, just a fixed forwarding recipe --
-# so there's no "picks up an upstream edit" reason for it to wait for a
-# build step, and configure_file(COPYONLY) (right after this target)
-# writes it immediately at `cmake` configure time instead, same idea as
-# Makefile.cardinal/Makefile.unit but without needing to wait on
-# mirror_source at all.
+# unlike unit/Makefile.unit, it's this superbuild's own file (excluded from
+# the mirror above for the same reason as CMakeLists.txt/cmake/), entirely
+# static -- no configuration-specific content, just a fixed forwarding
+# recipe -- so configure_file(COPYONLY) writes it at `cmake` configure time
+# instead of waiting on mirror_source.
 add_custom_target(mirror_source ALL
   COMMAND ${CMAKE_COMMAND}
           -DSOURCE_DIR=${CMAKE_SOURCE_DIR}
@@ -320,22 +293,20 @@ cardinal_add_submodule_dependency(moose-add
 # Version-pin check: is contrib/moose's own versioner.yaml (now fetched by
 # moose-add) satisfied by the running container? See
 # cmake/CardinalCheckMooseVersion.cmake for the full story, and
-# cardinal-check-container (above) for the *other*, unrelated container
-# check every target -- this one included, via moose-add -- also depends on.
+# cardinal-check-container (above) for the other, unrelated container check
+# every target -- this one included, via moose-add -- also depends on.
 #
-# Its own standalone add_custom_target (no OUTPUT/BYPRODUCTS), same reason
-# as cardinal-check-container above: that's what makes it genuinely
-# always-run, not just run-once. Every dependency target below whose own
-# configure or build could itself fail confusingly under the wrong
-# container -- petsc/libmesh/wasp (when built from source), nekrs, moab,
-# embree, doubledown, dagmc, openmc -- DEPENDS on "moose" (directly, or
-# transitively through another of these), so this check is reported clearly
-# *before* any of those get a chance to fail on their own with something
-# unrelated-looking (found live: an older container's different VTK layout
-# made OpenMC's own configure fail with "Imported target ... includes
-# non-existent path .../vtk-9.7", well before this check -- back when it
-# only ran as part of the final `cardinal` target's own recipe -- ever got a
-# chance to run).
+# Its own standalone add_custom_target (no OUTPUT/BYPRODUCTS), same reason as
+# cardinal-check-container above: that's what makes it genuinely always-run,
+# not just run-once. Every dependency target below whose own configure or
+# build could fail confusingly under the wrong container -- petsc/libmesh/wasp
+# (when built from source), nekrs, moab, embree, doubledown, dagmc, openmc --
+# DEPENDS on "moose" (directly or transitively), so this check is reported
+# clearly before any of those fails on something unrelated-looking (an older
+# container's different VTK layout once made OpenMC's configure fail with
+# "Imported target ... includes non-existent path .../vtk-9.7" well before
+# this check -- back when it only ran as part of the final `cardinal` target
+# -- ever got a chance to run).
 add_custom_target(moose-check-container
   COMMAND ${CMAKE_COMMAND} -DMOOSE_DIR=${CARDINAL_STAGE_DIR}/contrib/moose
           -DCONTAINER_VERSION_CHECK_FATAL=${CONTAINER_VERSION_CHECK_FATAL}
@@ -353,13 +324,13 @@ add_custom_target(moose DEPENDS moose-add moose-check-container)
 # document.
 #
 # The three are independent except for one real constraint: a pre-built
-# LIBMESH_DIR was compiled against some specific PETSc, and there's no way
-# to discover which one from LIBMESH_DIR alone -- so LIBMESH_DIR requires
-# PETSC_DIR to also be given. WASP has no build or link dependency on either
-# of the other two (it's a standalone CMake+Ninja tool), so it's fully
-# independent; e.g. PETSC_DIR alone can be given (a system/module-provided
-# PETSc -- by far the slowest, most painful of the three to build from
-# source) while libMesh and WASP are still built from scratch.
+# LIBMESH_DIR was compiled against some specific PETSc, with no way to
+# discover which one from LIBMESH_DIR alone -- so LIBMESH_DIR requires
+# PETSC_DIR too. WASP has no build or link dependency on either of the other
+# two (a standalone CMake+Ninja tool), so it's fully independent; e.g.
+# PETSC_DIR alone can be given (a system/module-provided PETSc -- by far the
+# slowest of the three to build from source) while libMesh and WASP are still
+# built from scratch.
 # -----------------------------------------------------------------------------
 set(WASP_DIR    "$ENV{WASP_DIR}"    CACHE PATH "Top-level WASP install (leave unset to build from source)")
 set(LIBMESH_DIR "$ENV{LIBMESH_DIR}" CACHE PATH "Top-level libMesh install (leave unset to build from source; requires PETSC_DIR also set)")
@@ -390,13 +361,11 @@ else()
 endif()
 
 # Compiler discovery: if libMesh is pre-built, ask it directly (most
-# authoritative -- this is the same toolchain MOOSE/Cardinal itself needs to
-# use). Otherwise, libMesh doesn't exist yet so there's no chicken-and-egg
-# trick available -- ask CMake's own FindMPI to resolve the real MPI
-# compiler wrappers instead (see below). Trust that the user knows what
-# they're doing if PETSC_DIR is externally provided (e.g. a module load
-# already implies a compatible compiler) rather than trying to
-# reverse-engineer PETSc's own build.
+# authoritative -- the same toolchain MOOSE/Cardinal itself needs). Otherwise,
+# libMesh doesn't exist yet, so ask CMake's own FindMPI to resolve the real MPI
+# compiler wrappers instead (see below). Trust the user if PETSC_DIR is
+# externally provided (e.g. a module load already implies a compatible
+# compiler) rather than trying to reverse-engineer PETSc's own build.
 if(NOT CARDINAL_BUILD_LIBMESH)
   if(NOT EXISTS ${LIBMESH_DIR}/bin/libmesh-config)
     message(FATAL_ERROR "Could not find ${LIBMESH_DIR}/bin/libmesh-config -- is LIBMESH_DIR (${LIBMESH_DIR}) correct?")
@@ -420,26 +389,21 @@ if(NOT CARDINAL_BUILD_LIBMESH)
 
   message(STATUS "Cardinal: compilers from libmesh-config -- CC=${LIBMESH_CC} CXX=${LIBMESH_CXX} FC=${LIBMESH_FC}")
 else()
-  # Don't just trust CC/CXX/FC from the environment: it's easy to end up
-  # with a plain, non-MPI-aware one completely by accident (e.g. an HPC
-  # "compiler" module -- loaded for some unrelated reason, or left over
-  # from a previous session -- exporting its own CC=gcc as a generic
-  # convenience hint that has nothing to do with MPI). PETSc's/libMesh's
-  # own configure both require an MPI compiler; a wrong one doesn't fail
-  # here, it sails through and only blows up several minutes into one of
-  # those, with a message about that symptom rather than the actual cause
-  # -- see doc/content/hpc_build_run_tips.md's own `export CC=mpicc` /
-  # `CXX=mpicxx` / `FC=mpif90`, needed for exactly the same reason (and
-  # with exactly the same "depends on which modules happen to be loaded"
-  # unpredictability) in the old Make-based build.
+  # Don't just trust CC/CXX/FC from the environment: it's easy to end up with a
+  # plain, non-MPI-aware one by accident (e.g. an HPC "compiler" module
+  # exporting CC=gcc for some unrelated reason). PETSc's/libMesh's own
+  # configure both require an MPI compiler; a wrong one sails through here and
+  # only blows up minutes into one of those builds, with a message about that
+  # symptom rather than the actual cause -- see
+  # doc/content/hpc_build_run_tips.md's own `export CC=mpicc`/`CXX=mpicxx`/
+  # `FC=mpif90`, needed for the same reason in the old Make-based build.
   #
   # CMake's own FindMPI module already does this detection robustly and
-  # portably -- including cases a hand-rolled check wouldn't get right,
-  # e.g. Cray's cc/CC/ftn wrappers, which are already MPI-capable with no
-  # separate mpicc/mpicxx/mpif90 to find. Enabling the languages first
-  # means FindMPI can tell a plain CC=gcc apart from an actual MPI
-  # compiler and search PATH for mpicc/mpicxx/mpif90 on its own, rather
-  # than the CMakeLists.txt itself taking CC/CXX/FC at face value.
+  # portably -- including cases a hand-rolled check wouldn't get right, e.g.
+  # Cray's cc/CC/ftn wrappers, already MPI-capable with no separate
+  # mpicc/mpicxx/mpif90 to find. Enabling the languages first lets FindMPI
+  # tell a plain CC=gcc apart from an actual MPI compiler and search PATH for
+  # mpicc/mpicxx/mpif90 on its own, rather than taking CC/CXX/FC at face value.
   enable_language(C CXX Fortran)
   find_package(MPI REQUIRED COMPONENTS C CXX Fortran)
   set(LIBMESH_CC  ${MPI_C_COMPILER})
@@ -450,22 +414,19 @@ else()
 endif()
 
 # Cardinal's own Makefile (Makefile:322-324: LIBMESH_CC_LIST := $(subst
-# $(space),;,$(libmesh_CC)), etc) converts these to a semicolon-separated
-# CMake list before handing them to any CMake-based dependency's own
-# configure as CMAKE_C_COMPILER/CMAKE_CXX_COMPILER/CMAKE_Fortran_COMPILER.
-# CMake accepts a semicolon-list value for these variables, treating
-# entries after the first as required compiler arguments -- a bare string
-# with embedded spaces (e.g. a compiler wrapper reported as "ccache
-# mpicc", or a compound CC/CXX/FC override) would otherwise be misread as
-# a single, invalid executable path. Only used for CMAKE_ARGS below, not
-# for OCCA_CXX or the plain CC/CXX/FC exports to the PETSc/libMesh/WASP
-# scripts further down -- config/nekrs.mk's own -DOCCA_CXX and Makefile:
-# 262-264's own `export CC := ...` etc likewise pass these raw,
-# unconverted. $<SEMICOLON>, not a literal ';': the result is itself one
-# CMAKE_ARGS list entry threaded through ExternalProject_Add -- a literal
-# ';' here would instead split it into two separate CMAKE_ARGS entries
-# (see the CMAKE_INSTALL_RPATH note in the MOAB block below for the same
-# issue).
+# $(space),;,$(libmesh_CC)), etc) converts these to a semicolon-separated CMake
+# list before handing them to any CMake-based dependency's configure as
+# CMAKE_C_COMPILER/CMAKE_CXX_COMPILER/CMAKE_Fortran_COMPILER. CMake accepts a
+# semicolon-list value for these, treating entries after the first as required
+# compiler arguments -- a bare string with embedded spaces (e.g. a compiler
+# wrapper reported as "ccache mpicc") would otherwise be misread as a single,
+# invalid executable path. Only used for CMAKE_ARGS below, not for OCCA_CXX or
+# the plain CC/CXX/FC exports to the PETSc/libMesh/WASP scripts further down,
+# which pass these raw, unconverted. $<SEMICOLON>, not a literal ';': the
+# result is itself one CMAKE_ARGS list entry threaded through
+# ExternalProject_Add -- a literal ';' would instead split it into two
+# separate CMAKE_ARGS entries (see the CMAKE_INSTALL_RPATH note in the MOAB
+# block below for the same issue).
 string(REPLACE " " "$<SEMICOLON>" LIBMESH_CC_LIST  "${LIBMESH_CC}")
 string(REPLACE " " "$<SEMICOLON>" LIBMESH_CXX_LIST "${LIBMESH_CXX}")
 string(REPLACE " " "$<SEMICOLON>" LIBMESH_FC_LIST  "${LIBMESH_FC}")
@@ -476,27 +437,22 @@ if(CARDINAL_BUILD_PETSC OR CARDINAL_BUILD_LIBMESH OR CARDINAL_BUILD_WASP)
 
   # These scripts call `make -jN` with an explicit numeric N internally, not
   # $(MAKE) -- an explicit -jN on a recursive make always starts its own
-  # independent job pool rather than joining an inherited jobserver (the
-  # same mechanism behind the earlier "-j128 forced in submake" surprise,
-  # generalized). Since we won't patch MOOSE's scripts, there's no way to
-  # make them jobserver-aware, so some concrete number is unavoidable here
-  # (unlike the final "cardinal" step below, which shares cmake --build's
-  # own jobserver and so never needs to guess). Defaults from CMake's own
-  # standard CMAKE_BUILD_PARALLEL_LEVEL env var if that's set at configure
-  # time (note it's only read once, at configure time -- a later
-  # `cmake --build -jN` with a different N won't retroactively change
-  # this); if that's not set either, see the min(available cores, 16)
-  # default below.
+  # independent job pool rather than joining an inherited jobserver. Since we
+  # won't patch MOOSE's scripts, some concrete number is unavoidable here
+  # (unlike the final "cardinal" step below, which shares cmake --build's own
+  # jobserver). Defaults from CMake's own standard CMAKE_BUILD_PARALLEL_LEVEL
+  # env var if set at configure time (read only once -- a later
+  # `cmake --build -jN` with a different N won't retroactively change this);
+  # if not set either, see the min(available cores, 16) default below.
   set(MOOSE_BUILD_PARALLELISM "$ENV{CMAKE_BUILD_PARALLEL_LEVEL}" CACHE STRING "Parallel jobs (-j) for building PETSc/libMesh/WASP from source. Defaults from CMAKE_BUILD_PARALLEL_LEVEL if set in the environment, else min(available cores, 16).")
   if(NOT MOOSE_BUILD_PARALLELISM)
-    # Unlike the final "cardinal" build step (which shares cmake --build's
-    # own jobserver via $(MAKE) and so must never guess a number), these
-    # scripts genuinely can't share that jobserver -- some concrete number
-    # is unavoidable. Default to something reasonable (capped at 16 so an
-    # unattended default doesn't grab an entire shared/login-node machine)
-    # rather than hard-failing; it's just a CACHE STRING, so -DMOOSE_BUILD_
-    # PARALLELISM=<N> or editing it directly in ccmake overrides it same as
-    # any other cache variable.
+    # Unlike the final "cardinal" build step (which shares cmake --build's own
+    # jobserver and must never guess a number), these scripts genuinely can't
+    # share that jobserver -- some concrete number is unavoidable. Default to
+    # something reasonable (capped at 16 so an unattended default doesn't grab
+    # an entire shared/login-node machine) rather than hard-failing;
+    # -DMOOSE_BUILD_PARALLELISM=<N> or ccmake overrides it same as any other
+    # cache variable.
     cmake_host_system_information(RESULT _ncpu QUERY NUMBER_OF_LOGICAL_CORES)
     if(_ncpu GREATER 16)
       set(_default_moose_build_parallelism 16)
@@ -527,18 +483,16 @@ if(CARDINAL_BUILD_PETSC OR CARDINAL_BUILD_LIBMESH OR CARDINAL_BUILD_WASP)
   separate_arguments(LIBMESH_SCRIPT_ARGS)
   separate_arguments(WASP_SCRIPT_ARGS)
 
-  # These scripts' CONFIGURE_COMMAND/BUILD_COMMAND run as a plain custom
-  # command (bash ${DEP_SCRIPT}, not the literal $(MAKE) token), so they
-  # never get CMake's special jobserver-fd-preserving recipe treatment --
-  # the inherited MAKEFLAGS text (e.g. "-j16 --jobserver-auth=3,4") still
-  # leaks into their environment, but fds 3/4 no longer point at the real
-  # jobserver pipe by the time it reaches them. PETSc's own libs rule
-  # (lib/petsc/conf/rules_doc.mk) sees that stale "-j" in MAKEFLAGS,
-  # assumes a real jobserver is already handing out tokens, and
-  # deliberately adds none of its own -- silently building one file at a
-  # time. Overriding MAKEFLAGS here to a clean "-jN" (no jobserver-auth
-  # reference) makes GNU Make bootstrap its own fresh, working jobserver
-  # for the invocation instead of trusting the broken inherited fds.
+  # These scripts' CONFIGURE_COMMAND/BUILD_COMMAND run as a plain custom command
+  # (bash ${DEP_SCRIPT}, not the literal $(MAKE) token), so they never get
+  # CMake's jobserver-fd-preserving treatment -- the inherited MAKEFLAGS text
+  # (e.g. "-j16 --jobserver-auth=3,4") still leaks into their environment, but
+  # fds 3/4 no longer point at the real jobserver pipe. PETSc's own libs rule
+  # (lib/petsc/conf/rules_doc.mk) sees that stale "-j" in MAKEFLAGS, assumes a
+  # real jobserver is already handing out tokens, and adds none of its own --
+  # silently building one file at a time. Overriding MAKEFLAGS here to a clean
+  # "-jN" makes GNU Make bootstrap its own fresh, working jobserver instead of
+  # trusting the broken inherited fds.
   set(_moose_makeflags MAKEFLAGS=-j${MOOSE_BUILD_PARALLELISM})
 
   if(CARDINAL_BUILD_PETSC)
@@ -673,19 +627,14 @@ endif()
 # above) since nothing branches on whether HDF5_ROOT itself was user-set vs.
 # derived.
 #
-# Deliberately placed *outside* (after) the CARDINAL_BUILD_PETSC/LIBMESH/WASP
-# block above, not inside it: this used to live inside that block, which
-# meant it silently never ran at all -- HDF5_ROOT stayed permanently empty in
-# the cache -- whenever PETSc/libMesh/WASP were all pre-built (i.e. the
-# common container case, where that whole block is skipped). MOAB's and
-# OpenMC's own CMAKE_ARGS forward this value explicitly regardless (so their
-# own sub-builds were never affected), but nothing forwarded the *computed*
-# value on to Cardinal's own native Makefile step -- it fell back to
-# whatever HDF5_ROOT happened to already be in the ambient shell environment
-# invoking `cmake --build`/`make`, silently wrong (or empty) if the user
-# hadn't separately exported it themselves. Found live: a user reported
-# needing to export HDF5_ROOT manually for it to "make it to the moose
-# sub-dependencies" despite this superbuild computing it correctly.
+# Deliberately placed outside (after) the CARDINAL_BUILD_PETSC/LIBMESH/WASP
+# block above: placing it inside meant it silently never ran whenever
+# PETSc/libMesh/WASP were all pre-built (the common container case). MOAB's
+# and OpenMC's own CMAKE_ARGS forward HDF5_ROOT explicitly regardless, but
+# nothing forwarded the computed value on to Cardinal's own native Makefile
+# step -- it fell back to whatever HDF5_ROOT happened to be in the ambient
+# shell environment, silently wrong (or empty) if the user hadn't exported it
+# themselves.
 if(NOT HDF5_ROOT)
   if(CARDINAL_BUILD_PETSC)
     set(HDF5_ROOT ${PETSC_DIR}/${PETSC_ARCH} CACHE PATH "Top-level HDF5 install (default: derived from PETSC_DIR)" FORCE)
@@ -727,20 +676,16 @@ set(OCCA_CXXFLAGS "-O2 -ftree-vectorize -funroll-loops -march=native -mtune=nati
   CACHE STRING "Compiler flags OCCA uses to JIT-compile its own CPU kernels at runtime (a NekRS build-time setting only in the sense that it's baked into the installed nekrs.conf; OCCA itself reads it fresh from the environment at every kernel compile)")
 
 if(ENABLE_NEK)
-  # NekRS's own CMakeLists.txt defaults some of its own OCCA_ENABLE_*
-  # cache variables to ON regardless of caller -- OCCA_ENABLE_CUDA/HIP/
-  # DPCPP, via set(... CACHE BOOL ...) (CMakeLists.txt:143-145;
-  # OCCA_ENABLE_OPENCL/METAL default OFF there already, :146-147). On a
-  # bare HPC host with GPU toolkits present (unlike the container, which
-  # has neither) that silently builds OCCA's CUDA/HIP backends -- and,
-  # transitively, nekRS's own bundled device-enabled HYPRE
-  # (cmake/hypre.cmake: `if(ENABLE_HYPRE_GPU AND (OCCA_CUDA_ENABLED OR
-  # OCCA_HIP_ENABLED))`) -- even if that's not what was asked for. Forward
-  # our own ENABLE_CUDA/HIP/OPENCL/DPCPP/METAL cache variables (default
-  # OFF, toggle with ccmake) directly as OCCA's own cache variables so a
-  # plain set(... CACHE ...) can't turn them back on (that never overwrites
-  # a cache entry that already exists, and -D on the command line always
-  # creates/wins one first).
+  # NekRS's own CMakeLists.txt defaults some OCCA_ENABLE_* cache variables to ON
+  # regardless of caller -- OCCA_ENABLE_CUDA/HIP/DPCPP (CMakeLists.txt:143-145;
+  # OPENCL/METAL default OFF there already, :146-147). On a bare HPC host with
+  # GPU toolkits present (unlike the container, which has neither) that
+  # silently builds OCCA's CUDA/HIP backends -- and transitively nekRS's own
+  # device-enabled HYPRE (cmake/hypre.cmake) -- even if that's not what was
+  # asked for. Forward our own ENABLE_CUDA/HIP/OPENCL/DPCPP/METAL cache
+  # variables (default OFF, toggle with ccmake) directly as OCCA's own cache
+  # variables so a plain set(... CACHE ...) can't turn them back on (that never
+  # overwrites an existing cache entry, and -D on the command line always wins).
   cardinal_add_submodule_dependency(nekrs
     SUBMODULE_PATH contrib/nekRS
     SOURCE_DIR      ${CARDINAL_STAGE_DIR}/contrib/nekRS
@@ -808,22 +753,20 @@ endif()
 
 # -----------------------------------------------------------------------------
 # DAGMC/MOAB/Embree/double-down (config/moab.mk, embree.mk, double_down.mk,
-# dagmc.mk) -- CAD/mesh-based geometry support, consumed by OpenMC (below)
-# via -DDAGMC_DIR. Same pattern as NekRS/OpenMC above: each gets its own
+# dagmc.mk) -- CAD/mesh-based geometry support, consumed by OpenMC (below) via
+# -DDAGMC_DIR. Same pattern as NekRS/OpenMC above: each gets its own
 # independent CMake sub-build via cardinal_add_submodule_dependency (not
-# NO_BUILD), with CMAKE_ARGS matching config/*.mk's own cmake invocations
-# exactly, and BINARY_DIR/INSTALL_DIR matching the *_BUILDDIR/*_INSTALL_DIR
-# paths those *.mk files themselves compute (Makefile:136-146) so Cardinal's
-# own build_moab/build_embree/build_doubledown/build_dagmc rules -- run
-# unconditionally as part of the final `make -f Makefile.cardinal` step --
-# find our already-configured build trees and just do a cheap, idempotent
-# `make install` rather than reconfiguring from scratch.
+# NO_BUILD), with CMAKE_ARGS matching config/*.mk's own cmake invocations, and
+# BINARY_DIR/INSTALL_DIR matching the *_BUILDDIR/*_INSTALL_DIR paths those
+# files compute (Makefile:136-146), so Cardinal's own build_moab/build_embree/
+# build_doubledown/build_dagmc rules -- run unconditionally as part of the
+# final `make -f Makefile.cardinal` step -- find our already-configured build
+# trees and just do a cheap, idempotent `make install`.
 #
 # Build order mirrors the *.mk files' own prerequisite chain (Makefile:281-
 # 314): MOAB and Embree are independent of each other; double-down needs
 # both; DAGMC needs MOAB always, and additionally double-down/Embree only
-# when ENABLE_DOUBLE_DOWN is on (check_deps.mk only requires double-down/
-# Embree in that case -- DAGMC can build without ray-tracing acceleration).
+# when ENABLE_DOUBLE_DOWN is on.
 # -----------------------------------------------------------------------------
 if(ENABLE_DAGMC)
   # Matches the Makefile's own default (Makefile:88): EIGEN3_DIR ?=
@@ -835,16 +778,15 @@ if(ENABLE_DAGMC)
     set(EIGEN3_DIR ${LIBMESH_DIR}/include CACHE PATH "Top-level eigen3 dir (should contain FindEigen3.cmake); default: derived from LIBMESH_DIR" FORCE)
   endif()
 
-  # moab's CMakeLists.txt does a hard `find_package(HDF5 REQUIRED ...)`
-  # (matched below at -DHDF5_ROOT) against whatever HDF5_ROOT resolves to --
-  # when building PETSc from source, that's ${PETSC_DIR}/${PETSC_ARCH}, which
-  # doesn't exist until PETSc's own build/install actually finishes. With no
-  # DEPENDS on petsc, ExternalProject could start moab-configure immediately
-  # (found live: "Could NOT find HDF5" as soon as moab-configure won the
-  # race). No corresponding libmesh dependency is needed here: moab's own
-  # Eigen3 lookup (matched below at -DEIGEN3_DIR) is `find_package(Eigen3
-  # OPTIONAL_COMPONENTS)` in moab's CMakeLists.txt -- a missing/nonexistent
-  # path there is a non-fatal "not found", not a hard configure failure.
+  # moab's CMakeLists.txt does a hard find_package(HDF5 REQUIRED ...) (matched
+  # below at -DHDF5_ROOT) against whatever HDF5_ROOT resolves to -- when
+  # building PETSc from source, that's ${PETSC_DIR}/${PETSC_ARCH}, which
+  # doesn't exist until PETSc's own build/install finishes. With no DEPENDS on
+  # petsc, ExternalProject could start moab-configure immediately and race
+  # (observed: "Could NOT find HDF5" as soon as moab-configure won). No
+  # libmesh dependency is needed: moab's Eigen3 lookup (matched below at
+  # -DEIGEN3_DIR) is find_package(Eigen3 OPTIONAL_COMPONENTS), so a
+  # missing/nonexistent path there is a non-fatal "not found".
   set(_moab_depends cardinal-check-container)
   if(CARDINAL_BUILD_PETSC)
     list(APPEND _moab_depends petsc)
@@ -864,20 +806,16 @@ if(ENABLE_DAGMC)
       -DEIGEN3_DIR=${EIGEN3_DIR}
       -DHDF5_DIR=${HDF5_ROOT}
       # -DHDF5_DIR alone (moab.mk's own flag, matched above) isn't enough:
-      # MOAB's CMakeLists.txt calls plain `find_package(HDF5 REQUIRED
-      # COMPONENTS C HL)`, resolved in MODULE mode by CMake's own bundled
-      # FindHDF5.cmake -- that module doesn't consult HDF5_DIR at all, only
-      # HDF5_ROOT (as a CMake variable/cache entry, falling back to
-      # $ENV{HDF5_ROOT} only if that's unset -- confirmed by reading
-      # FindHDF5.cmake directly). Cardinal's own native moab.mk gets this
-      # for free because the Makefile itself `export HDF5_ROOT`s (Makefile:
-      # 93-95) before config/moab.mk's cmake invocation ever runs; our own
-      # independent ExternalProject_Add sub-build has no such ambient
-      # export to inherit, so it must be passed explicitly. Found live:
-      # MOAB's own configure failed with "Could NOT find HDF5" as soon as
-      # HDF5_ROOT wasn't already exported in the invoking shell -- i.e. this
-      # superbuild's own carefully-computed HDF5_ROOT (above) wasn't
-      # actually reaching MOAB's configure at all without this.
+      # MOAB's CMakeLists.txt calls plain `find_package(HDF5 REQUIRED COMPONENTS
+      # C HL)`, resolved in MODULE mode by CMake's own bundled FindHDF5.cmake --
+      # that module doesn't consult HDF5_DIR at all, only HDF5_ROOT (falling
+      # back to $ENV{HDF5_ROOT} only if unset). Cardinal's own native moab.mk
+      # gets this for free because the Makefile itself `export HDF5_ROOT`s
+      # (Makefile:93-95) before config/moab.mk's cmake invocation runs; our
+      # independent ExternalProject_Add sub-build has no such ambient export
+      # to inherit, so it must be passed explicitly (without it, MOAB's own
+      # configure fails with "Could NOT find HDF5" as soon as HDF5_ROOT isn't
+      # already exported in the invoking shell).
       -DHDF5_ROOT=${HDF5_ROOT}
       -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
       -DCMAKE_C_COMPILER=${LIBMESH_CC_LIST}
@@ -893,25 +831,21 @@ if(ENABLE_DAGMC)
       -DCMAKE_INSTALL_MESSAGE=LAZY)
 
   # Works around a real bug in MOAB's own exported CMake config -- see
-  # CardinalFixupMoabConfig.cmake for the full explanation. Runs after
-  # moab's own install step (STEP_TARGETS above includes "install", giving
-  # us the moab-install target to hang this off of) and before anything
-  # that consumes MOABConfig.cmake, i.e. DAGMC always, and double-down when
-  # enabled.
+  # CardinalFixupMoabConfig.cmake for the full explanation. Runs after moab's
+  # own install step (STEP_TARGETS above includes "install", giving us the
+  # moab-install target) and before anything that consumes MOABConfig.cmake,
+  # i.e. DAGMC always, and double-down when enabled.
   #
   # Patches *two* copies, not just the installed one: the final "build
-  # cardinal" step below hands off to Cardinal's own native Makefile,
-  # which -- entirely independently of everything above -- always redoes
-  # its own build_moab (`make -C $(MOAB_BUILDDIR) install`) on every
-  # invocation (build_moab is a .PHONY target with no staleness check of
-  # its own; this is normal, pre-existing behavior of Cardinal's Makefile,
-  # unrelated to this superbuild). That `make install` blindly re-copies
-  # MOAB's own build-tree MOABConfig.cmake -- the un-patched template CMake
-  # generates during MOAB's *configure* step -- over our patched installed
-  # copy, silently reverting the fix (observed directly). Patching that
-  # build-tree template too means every later re-install, ours or
-  # Cardinal's native one, keeps re-copying an already-fixed file instead
-  # of reverting it: self-healing rather than a one-time patch.
+  # cardinal" step below hands off to Cardinal's own native Makefile, which --
+  # independently of everything above -- always redoes its own build_moab
+  # (`make -C $(MOAB_BUILDDIR) install`) on every invocation (a .PHONY target,
+  # pre-existing Makefile behavior unrelated to this superbuild). That `make
+  # install` blindly re-copies MOAB's own build-tree MOABConfig.cmake -- the
+  # un-patched template CMake generates during MOAB's configure step -- over
+  # our patched installed copy, reverting the fix. Patching that build-tree
+  # template too makes every later re-install, ours or Cardinal's native one,
+  # self-healing rather than needing a one-time patch.
   add_custom_target(moab_fixup
     COMMAND ${CMAKE_COMMAND}
             -DMOAB_CONFIG=${CARDINAL_STAGE_DIR}/build/moab/MOABConfig.cmake
@@ -1081,75 +1015,64 @@ if(ENABLE_DAGMC)
 endif()
 
 add_custom_target(cardinal ALL
-  # NEKRS_HOME/CONTRIB_INSTALL_DIR/HDF5_ROOT/PETSC_DIR/LIBMESH_DIR/WASP_DIR
-  # are computed paths we deliberately force regardless of the ambient
-  # environment (check_nekrs.mk hard-requires NEKRS_HOME ==
-  # CONTRIB_INSTALL_DIR). Without forcing PETSC_DIR/LIBMESH_DIR/WASP_DIR/
-  # HDF5_ROOT here too, Cardinal's own native Makefile step falls back to
-  # whatever each happens to already be in the ambient shell environment
-  # invoking `cmake --build`/`make` -- and when unset there, to Cardinal's
-  # own from-source-layout defaults (Makefile:73,75, moose.mk:94:
-  # PETSC_DIR ?= $(MOOSE_DIR)/petsc, LIBMESH_DIR ?= $(MOOSE_DIR)/libmesh/
-  # installed, WASP_DIR ?= $(MOOSE_DIR)/framework/contrib/wasp/install),
-  # silently pointing at nothing whether the actual (pre-built or
-  # from-source) install is really there or not. This went unnoticed for a
-  # while because a real ambient environment (e.g. the moose-dev
-  # container's own /opt/* variables) happens to make it work by accident
-  # -- surfaced only by testing with those unset and given purely via -D
-  # instead: `make: *** No rule to make target '.../contrib/moose/petsc/
-  # lib/petsc/conf/petscvariables'` despite -DPETSC_DIR=/opt/petsc having
-  # been given at configure time.
+  # NEKRS_HOME/CONTRIB_INSTALL_DIR/HDF5_ROOT/PETSC_DIR/LIBMESH_DIR/WASP_DIR are
+  # computed paths we deliberately force regardless of the ambient environment
+  # (check_nekrs.mk hard-requires NEKRS_HOME == CONTRIB_INSTALL_DIR). Without
+  # forcing PETSC_DIR/LIBMESH_DIR/WASP_DIR/HDF5_ROOT here too, Cardinal's own
+  # native Makefile step falls back to whatever each happens to already be in
+  # the ambient shell environment -- and when unset there, to Cardinal's own
+  # from-source-layout defaults (Makefile:73,75, moose.mk:94), silently
+  # pointing at nothing whether the actual install is really there or not.
+  # This went unnoticed because a real ambient environment (e.g. the moose-dev
+  # container's own /opt/* variables) happens to make it work by accident --
+  # surfaced only by testing with those unset and given purely via -D instead:
+  # `make: *** No rule to make target '.../petscvariables'` despite
+  # -DPETSC_DIR=/opt/petsc having been given at configure time.
   #
-  # OPENMC_CROSS_SECTIONS is left out of this override list on purpose: it
-  # must come from whatever the user has exported in the shell that invokes
-  # `cmake --build`/`make`, not get frozen at CMake *configure* time via
-  # $ENV{...}.
+  # OPENMC_CROSS_SECTIONS is left out on purpose: it must come from whatever
+  # the user has exported in the shell that invokes `cmake --build`/`make`,
+  # not get frozen at CMake configure time via $ENV{...}.
   #
   # $(MAKE), not a literal `make`/`make -jN`: CMake's Makefiles generator
   # substitutes this with a recursive make invocation that shares the
   # invoking make's jobserver, so this step's parallelism is always exactly
-  # whatever `-j` the user passed to `cmake --build`/`make` in this build
-  # directory -- never a number this CMakeLists.txt invents itself, and
-  # never more cores than were actually requested.
+  # whatever `-j` the user passed to `cmake --build`/`make` -- never a number
+  # this CMakeLists.txt invents itself.
   #
   # _make_enable_args go through this same -E env, as environment variables,
-  # rather than as trailing `make VAR=value` command-line arguments: GNU
-  # Make gives a command-line-set variable unconditional priority over any
-  # plain `VAR := value` assignment the makefile itself makes later --
-  # only `override VAR := value` can beat it, which Cardinal's Makefile
-  # doesn't use. Cardinal's own Makefile relies on exactly that freedom:
-  # check_deps.mk/the Makefile itself canonicalize ENABLE_DAGMC/
-  # ENABLE_DOUBLE_DOWN from yes/no into ON/OFF (and, when OpenMC is off,
-  # silently downgrade ENABLE_DAGMC to no) via plain `:=`. Passing
-  # ENABLE_DAGMC=yes on the make command line silently blocks that
-  # canonicalization -- confirmed directly: build_embree/build_doubledown
-  # never get their ON/OFF-gated stub definitions (Makefile:308-314) in
-  # that case, so `make` fails with "No rule to make target 'build_embree'"
-  # despite ENABLE_DOUBLE_DOWN being off, not because it's mis-detected.
-  # An environment variable doesn't have this problem: it's the lowest-
+  # rather than as trailing `make VAR=value` command-line arguments: GNU Make
+  # gives a command-line-set variable unconditional priority over any plain
+  # `VAR := value` assignment the makefile itself makes later -- only
+  # `override VAR := value` can beat it, which Cardinal's Makefile doesn't use.
+  # Cardinal's own Makefile relies on exactly that freedom: check_deps.mk/the
+  # Makefile itself canonicalize ENABLE_DAGMC/ENABLE_DOUBLE_DOWN from yes/no
+  # into ON/OFF (and, when OpenMC is off, silently downgrade ENABLE_DAGMC to
+  # no) via plain `:=`. Passing ENABLE_DAGMC=yes on the make command line
+  # silently blocks that canonicalization -- confirmed: build_embree/
+  # build_doubledown never get their ON/OFF-gated stub definitions
+  # (Makefile:308-314) in that case, so `make` fails with "No rule to make
+  # target 'build_embree'" despite ENABLE_DOUBLE_DOWN being off. An
+  # environment variable doesn't have this problem: it's the lowest-
   # precedence source of a variable's value, so the makefile's own
-  # reassignments apply normally, exactly like a native user's `export
+  # reassignments apply normally, exactly like a native `export
   # ENABLE_DAGMC=yes; make` would.
   #
   # METHOD=${_cardinal_method}: forced here for the same reason as
   # NEKRS_HOME/PETSC_DIR/etc above -- without it, framework/build.mk's own
   # `METHOD ?= opt` default would apply regardless of CMAKE_BUILD_TYPE/METHOD
   # (see the CMAKE_BUILD_TYPE/METHOD block near the top of this file),
-  # producing cardinal-opt linked against whatever METHOD libMesh actually
-  # has installed -- silently wrong (or a hard configure-time mismatch, if
-  # libMesh was built from source and CARDINAL_BUILD_LIBMESH's own forced
-  # METHOD= only produced that one variant). This does mean METHOD is fixed
-  # at `cmake` *configure* time, not at `cmake --build`/`make` time -- same
-  # as every other forced var here, and the only choice that makes sense
-  # anyway, since a from-source libMesh was already built for one specific
-  # METHOD at configure time too. Since it's frozen here, a later
-  # `METHOD=<other> cmake --build`/`make` (no reconfigure) would otherwise
-  # silently keep building the originally-configured METHOD with no
-  # indication anything was ignored -- confirmed directly by testing. Guard
-  # against that with a build-time (not just configure-time) check, as a
-  # separate COMMAND up front so it runs under the *real* ambient
-  # environment rather than the `-E env METHOD=${_cardinal_method}`
-  # override below.
+  # producing cardinal-opt linked against whatever METHOD libMesh actually has
+  # installed -- silently wrong, or a hard configure-time mismatch if libMesh
+  # was built from source for one specific METHOD. This freezes METHOD at
+  # `cmake` configure time, not `cmake --build`/`make` time, same as every
+  # other forced var here -- the only choice that makes sense, since a
+  # from-source libMesh was already built for one specific METHOD too. Since
+  # it's frozen here, a later `METHOD=<other> cmake --build`/`make` (no
+  # reconfigure) would otherwise silently keep building the
+  # originally-configured METHOD with no indication anything was ignored.
+  # Guard against that with a build-time (not just configure-time) check, as a
+  # separate COMMAND up front so it runs under the real ambient environment
+  # rather than the `-E env METHOD=${_cardinal_method}` override below.
   COMMAND ${CMAKE_COMMAND} -DCARDINAL_METHOD=${_cardinal_method}
           -P ${CMAKE_SOURCE_DIR}/cmake/CardinalCheckMethod.cmake
   COMMAND ${CMAKE_COMMAND} -E env
@@ -1172,49 +1095,46 @@ add_custom_target(cardinal ALL
 # -----------------------------------------------------------------------------
 # Cardinal's unit tests (unit/Makefile.unit -- see the mirror_source target
 # near the top of this file for why it's a renamed copy of unit's own,
-# unmodified Makefile). Not ALL: like cardinal-install below, this is
-# opt-in, matching the native build's own "you have to separately cd unit
-# && make" convention -- run_tests (via `cardinal`, ALL) is the test suite
-# that runs by default.
+# unmodified Makefile). Not ALL: like cardinal-install below, this is opt-in,
+# matching the native build's own "you have to separately cd unit && make"
+# convention -- run_tests (via `cardinal`, ALL) is the test suite that runs
+# by default.
 #
-# unit/Makefile.unit is its own fully independent native-Makefile build
-# (its own ENABLE_NEK/ENABLE_OPENMC/ENABLE_DAGMC/ENABLE_DOUBLE_DOWN/
-# PETSC_DIR/LIBMESH_DIR/WASP_DIR/HDF5_ROOT `?=` defaults, entirely separate
-# from anything this superbuild computes), with no built-in way to know how
-# *this* build was actually configured -- invoking it with mismatched
-# settings doesn't error out, it silently rebuilds/reinstalls whichever
-# dependency disagrees (confirmed directly: the default ENABLE_DAGMC=no
-# against a tree built with DAGMC on rebuilt libopenmc.so *without* DAGMC
-# support, breaking the link of the already-built, DAGMC-enabled
-# libcardinal-opt.so with "undefined reference to
-# openmc::DAGSurface/DAGUniverse"). Force the same settings the "cardinal"
-# target above forces, for exactly the same reasons (see its own comments)
-# -- NEKRS_HOME is left out here too: unit/Makefile.unit computes it
-# unconditionally itself (`export NEKRS_HOME=$(CARDINAL_DIR)`, not `?=`),
-# so forcing it here would be redundant, not safer.
+# unit/Makefile.unit is its own fully independent native-Makefile build (its
+# own ENABLE_NEK/ENABLE_OPENMC/ENABLE_DAGMC/ENABLE_DOUBLE_DOWN/PETSC_DIR/
+# LIBMESH_DIR/WASP_DIR/HDF5_ROOT `?=` defaults, entirely separate from
+# anything this superbuild computes), with no built-in way to know how this
+# build was actually configured -- invoking it with mismatched settings
+# doesn't error out, it silently rebuilds/reinstalls whichever dependency
+# disagrees (the default ENABLE_DAGMC=no against a tree built with DAGMC on
+# once rebuilt libopenmc.so without DAGMC support, breaking the link of the
+# already-built, DAGMC-enabled libcardinal-opt.so with "undefined reference
+# to openmc::DAGSurface/DAGUniverse"). Force the same settings the "cardinal"
+# target above forces, for the same reasons -- NEKRS_HOME is left out here
+# too: unit/Makefile.unit computes it unconditionally itself (`export
+# NEKRS_HOME=$(CARDINAL_DIR)`, not `?=`), so forcing it would be redundant.
 #
 # DEPENDS ${_cardinal_depends}, deliberately *not* DEPENDS cardinal: it's
 # tempting to assume unit/Makefile.unit needs the "cardinal" target's own
 # cardinal-<method> already linked, since its own cardinal-unit-<method>
 # links against lib/libcardinal-<method>.so -- but unit/Makefile.unit is
-# actually fully self-contained: it `include`s $(FRAMEWORK_DIR)/app.mk
-# *twice*, once for APPLICATION_NAME=cardinal (building that exact same
-# library itself, from the main app's own source) and again for
+# actually fully self-contained: it `include`s $(FRAMEWORK_DIR)/app.mk twice,
+# once for APPLICATION_NAME=cardinal (building that exact library itself,
+# from the main app's own source) and again for
 # APPLICATION_NAME=cardinal-unit (its own test binary) -- and separately
 # `include`s config/nekrs.mk/openmc.mk/etc, the same build_nekrs/
-# build_openmc/... rules Makefile.cardinal itself uses. It needs the
-# *sources* (and ideally the already-built installs) of MOOSE/NekRS/OpenMC/
-# etc to exist, exactly like "cardinal" itself does -- so DEPENDS the same
-# list "cardinal" depends on, not the "cardinal" target itself. Depending
-# on "cardinal" would force `cmake --build --target cardinal-unit` to also
-# fully re-run the *entire* `$(MAKE) -f Makefile.cardinal` invocation every
+# build_openmc/... rules Makefile.cardinal itself uses. It needs the sources
+# (and ideally the already-built installs) of MOOSE/NekRS/OpenMC/etc to
+# exist, exactly like "cardinal" itself does -- so DEPENDS the same list
+# "cardinal" depends on, not the "cardinal" target itself. Depending on
+# "cardinal" would force `cmake --build --target cardinal-unit` to also
+# fully re-run the entire `$(MAKE) -f Makefile.cardinal` invocation every
 # time (custom targets have no output tracking, so a DEPENDS on one always
 # re-runs it) -- on top of unit/Makefile.unit's own already-redundant
-# self-contained rebuild of the same dependencies, doubling the missing-
-# order-only-prereqs slowness rather than just inheriting it once.
-# Confirmed directly: with DEPENDS cardinal, `make -C unit` produced a
-# 30,000+ line log that fully rebuilt/re-verified "cardinal" (Makefile.
-# cardinal's own ~10,000-line run) before ever reaching unit's own build.
+# self-contained rebuild of the same dependencies. Confirmed: with DEPENDS
+# cardinal, `make -C unit` produced a 30,000+ line log that fully
+# rebuilt/re-verified "cardinal" (Makefile.cardinal's own ~10,000-line run)
+# before ever reaching unit's own build.
 #
 # ${_cardinal_depends} still (transitively) includes mirror_source, so this
 # guarantees unit/Makefile.unit already exists before this target's own
@@ -1267,33 +1187,30 @@ add_custom_target(cardinal-unit
 #
 # CMAKE_INSTALL_PREFIX defaults to CARDINAL_STAGE_DIR/dist (via the same
 # CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT idiom used elsewhere in this
-# file) -- deliberately *not* CARDINAL_INSTALL_DIR itself: CardinalInstall
-# App.cmake (below) always nests the staged dependency tree one level
-# under CMAKE_INSTALL_PREFIX (CMAKE_INSTALL_PREFIX/install -- see that
-# script), so defaulting CMAKE_INSTALL_PREFIX to CARDINAL_INSTALL_DIR
-# would ask it to copy CARDINAL_INSTALL_DIR into CARDINAL_INSTALL_DIR/
-# install -- a directory copied into its own new subdirectory. Unlike the
-# CARDINAL_INSTALL_DIR mistake this replaced, nothing above this point
-# reads CMAKE_INSTALL_PREFIX, so editing it (--install-prefix, or in
-# ccmake) never touches any dependency's own CMAKE_ARGS or forces a
-# rebuild -- only this install step, run on demand, ever sees it.
+# file) -- deliberately not CARDINAL_INSTALL_DIR itself: CardinalInstallApp.
+# cmake (below) always nests the staged dependency tree one level under
+# CMAKE_INSTALL_PREFIX (CMAKE_INSTALL_PREFIX/install -- see that script), so
+# defaulting to CARDINAL_INSTALL_DIR would ask it to copy that directory into
+# its own new subdirectory. Nothing above this point reads
+# CMAKE_INSTALL_PREFIX, so editing it (--install-prefix, or in ccmake) never
+# touches any dependency's own CMAKE_ARGS or forces a rebuild -- only this
+# install step, run on demand, ever sees it.
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
   set(CMAKE_INSTALL_PREFIX ${CARDINAL_STAGE_DIR}/dist CACHE PATH
     "Real install prefix for the whole build (app + all dependencies)." FORCE)
 endif()
 
-# CardinalInstallApp.cmake does the actual work: copies CARDINAL_INSTALL_
-# DIR's own staged tree into CMAKE_INSTALL_PREFIX/install (kept in its
-# own subdirectory rather than CMAKE_INSTALL_PREFIX's root, since it's a
-# merge of six independent projects' own install trees -- matches
-# Cardinal's own Makefile.cardinal, which merges them the same way), then
-# copies the app and every shared library it needs that lives inside
-# CARDINAL_STAGE_DIR into CMAKE_INSTALL_PREFIX's own bin/lib/share,
-# rewriting RPATH (via patchelf) on every copy so the result is genuinely
-# self-contained -- see that script for the full explanation of why a
-# plain file copy alone isn't enough (RUNPATH isn't transitive), and for
-# why the app's own bin/lib/share can't also be nested under install/
-# (MOOSE's own installed-data-file lookup requires it not to be).
+# CardinalInstallApp.cmake does the actual work: copies CARDINAL_INSTALL_DIR's
+# own staged tree into CMAKE_INSTALL_PREFIX/install (kept in its own
+# subdirectory rather than CMAKE_INSTALL_PREFIX's root, since it's a merge of
+# six independent projects' own install trees -- matches Cardinal's own
+# Makefile.cardinal, which merges them the same way), then copies the app and
+# every shared library it needs that lives inside CARDINAL_STAGE_DIR into
+# CMAKE_INSTALL_PREFIX's own bin/lib/share, rewriting RPATH (via patchelf) on
+# every copy so the result is genuinely self-contained -- see that script for
+# why a plain file copy alone isn't enough (RUNPATH isn't transitive), and why
+# the app's own bin/lib/share can't also be nested under install/ (MOOSE's own
+# installed-data-file lookup requires it not to be).
 #
 # Exposed two ways: a plain custom target (cardinal-install, this
 # project's own established idiom -- e.g. moab_fixup above) for
@@ -1357,34 +1274,29 @@ add_custom_target(moose-large-media
 #
 # Unlike every other target in this file, this one reads directly from
 # CMAKE_SOURCE_DIR rather than CARDINAL_STAGE_DIR. moosedocs.py's own
-# MooseDocs import sets ROOT_DIR from mooseutils.git_root_dir() -- a real
-# git checkout is hard-required, since moosesqa's requirement-traceability/
-# SQA extensions run actual (read-only -- git rev-parse/ls-files/blame/...,
-# never a mutating command) git commands against it -- and Cardinal's
+# MooseDocs import sets ROOT_DIR from mooseutils.git_root_dir() -- a real git
+# checkout is hard-required, since moosesqa's requirement-traceability/SQA
+# extensions run real (read-only) git commands against it -- and Cardinal's
 # doc/content/*.md source lives there too, not in the mirrored build tree
-# (which mirror_source deliberately excludes /.git from -- see mirror_source
-# above). The only thing this target actually sources from the build tree
-# is the executable itself: appsyntax's class-syntax generation and
-# moosesqa's SQAMooseAppReport both need to run a real, already-built
-# cardinal-<method> to introspect its registered MOOSE syntax, and that
-# only ever exists in CARDINAL_STAGE_DIR, never in CMAKE_SOURCE_DIR.
+# (which mirror_source deliberately excludes /.git from). The only thing this
+# target sources from the build tree is the executable itself: appsyntax's
+# class-syntax generation and moosesqa's SQAMooseAppReport both need to run a
+# real, already-built cardinal-<method> to introspect its registered MOOSE
+# syntax, and that only exists in CARDINAL_STAGE_DIR.
 #
-# This target writes nothing into CMAKE_SOURCE_DIR at all -- unlike the
-# plain Makefile build, where doxygen's own OUTPUT_DIRECTORY (doc/content/
-# doxygen/Doxyfile) always lands inside the checkout itself (harmlessly --
-# see doc/content/doxygen/html*'s own .gitignore entry -- but still inside
-# it). moosedocs.py overrides that via CARDINAL_DOXYGEN_OUTPUT_DIR (piping
-# the real, unmodified Doxyfile through `doxygen -` with one assignment
-# appended, rather than patching the checked-in file -- see its own
-# comment), pointed directly at doc-site/doxygen below -- exactly where
-# MooseDocs' own content-copy step would have put it had doxygen written
-# under doc/content in the first place (doc/content/doxygen.md links to
-# doxygen/html/classes.html, relative to the rendered site itself). No
-# separate copy step needed: doxygen runs before MooseDocs' own "Copying
-# content" step even starts, and that step only ever writes the specific
-# files it discovers under doc/content (not a directory sync/mirror of
-# the whole destination), so it leaves a doxygen/ subdirectory it never
-# discovered there alone.
+# This target writes nothing into CMAKE_SOURCE_DIR at all -- unlike the plain
+# Makefile build, where doxygen's own OUTPUT_DIRECTORY (doc/content/doxygen/
+# Doxyfile) always lands inside the checkout itself (harmlessly -- see
+# doc/content/doxygen/html*'s own .gitignore entry). moosedocs.py overrides
+# that via CARDINAL_DOXYGEN_OUTPUT_DIR (piping the real, unmodified Doxyfile
+# through `doxygen -` with one assignment appended, rather than patching the
+# checked-in file), pointed directly at doc-site/doxygen below -- exactly
+# where MooseDocs' own content-copy step would have put it had doxygen
+# written under doc/content in the first place. No separate copy step
+# needed: doxygen runs before MooseDocs' own "Copying content" step, which
+# only writes the specific files it discovers under doc/content (not a
+# directory sync of the whole destination), so it leaves the doxygen/
+# subdirectory it never discovered there alone.
 #
 # CARDINAL_EXECUTABLE_DIR: doc/config.yml's appsyntax.executable and
 # doc/sqa_reports.yml's Applications.cardinal.exe_directory both default to

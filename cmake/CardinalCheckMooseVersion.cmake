@@ -1,31 +1,24 @@
 cmake_minimum_required(VERSION 3.21)
 
 # Checks that the running apptainer container matches what's pinned for the
-# checked-out contrib/moose commit -- MOOSE's own native build does this in
-# scripts/premake.py (the "WARNING: Container ... is currently at version
-# ..." message), via its Versioner class. That specific mechanism can't be
-# reused directly here: Versioner.get_packages() unconditionally resolves
-# an unrelated "app" package via a git call that requires the *calling
-# app's* (Cardinal's) working directory to be a git checkout, which the
-# mirrored build tree deliberately isn't (see mirror_source in
-# CMakeLists.txt) -- so that call always fails, and with it every check
-# premake.py was going to run, this one included.
+# checked-out contrib/moose commit. MOOSE's own native build does this in
+# scripts/premake.py via its Versioner class, but that can't be reused directly:
+# Versioner.get_packages() unconditionally makes a git call requiring the calling
+# app's (Cardinal's) working directory to be a git checkout, which the mirrored
+# build tree deliberately isn't (see mirror_source in CMakeLists.txt) -- so that
+# call, and every check premake.py runs, would always fail.
 #
-# Reimplemented directly instead of routing around that: read straight from
-# MOOSE's own scripts/versioner.yaml. For the package named by
-# MOOSE_APPTAINER_GENERATOR_LIBRARY, everything premake.py's own
-# ApptainerPackage computation reduces to (confirmed by reading
-# versioner.py directly) is that package's `version:` field, with
-# `_<build_number>` appended if `build_number:` is also present --
-# moose-dev, the only apptainer package Cardinal's own build ever runs
-# inside, has never had a build_number. No hashing, no git history walk
-# needed for this specific value.
+# Reimplemented directly instead: read scripts/versioner.yaml for the package named
+# by MOOSE_APPTAINER_GENERATOR_LIBRARY. Everything premake.py's ApptainerPackage
+# computation reduces to (per versioner.py) is that package's `version:` field, with
+# `_<build_number>` appended if `build_number:` is present -- moose-dev, the only
+# apptainer package Cardinal's build ever runs inside, has never had a build_number,
+# so no hashing or git history walk is needed here.
 #
-# Invoked as its own standalone `moose-check-container` custom target
-# (CMakeLists.txt), DEPENDS moose-add -- needs contrib/moose's own source to
-# read versioner.yaml, but nothing built. See CardinalCheckContainer.cmake
-# for the *other*, unrelated container check (configure-time vs build-time
-# drift) that doesn't need moose at all.
+# Invoked as a standalone `moose-check-container` custom target (CMakeLists.txt),
+# DEPENDS moose-add -- needs contrib/moose's source to read versioner.yaml, but
+# nothing built. See CardinalCheckContainer.cmake for the unrelated
+# configure-time-vs-build-time drift check, which doesn't need moose at all.
 if(NOT DEFINED MOOSE_DIR OR MOOSE_DIR STREQUAL "")
   message(FATAL_ERROR "CardinalCheckMooseVersion.cmake: MOOSE_DIR is required")
 endif()

@@ -1,26 +1,20 @@
 # cmake -P script used as the DOWNLOAD_COMMAND/UPDATE_COMMAND for the tier-2
 # ("already checked out in-source") path in cardinal_add_submodule_dependency.
 #
-# Mirrors an in-source submodule's working tree into the build tree via
-# rsync (mtime-based, --update), and separately repairs the destination's
-# own git metadata so a git command later run from *inside* the mirrored
-# copy (e.g. MOOSE's update_and_rebuild_*.sh scripts, which run `git
-# submodule update --init` on their own nested libmesh/petsc/wasp
-# submodules) operates on the mirror itself, not the original source.
+# Mirrors an in-source submodule's working tree into the build tree via rsync
+# (mtime-based, --update), and separately repairs the destination's git metadata so
+# a git command later run from inside the mirrored copy (e.g. MOOSE's
+# update_and_rebuild_*.sh, which runs `git submodule update --init` on its own
+# nested libmesh/petsc/wasp) operates on the mirror, not the original source.
 #
-# A submodule's .git is a gitlink file pointing at the real git directory
-# nested under the superproject's own .git/modules/<path>. Copying that
-# file verbatim into the build tree is unsafe either way: the path it
-# points at doesn't exist in the mirror (mirror_source excludes /.git
-# from the whole-repo mirror), breaking anything that needs git; and if
-# instead repointed at the *original* gitdir's absolute path, that
-# gitdir's own config sets core.worktree back to the original checkout,
-# which git honors regardless of where the gitlink pointing at it lives
-# -- so git commands would silently operate on the original source tree,
-# not the mirror. Fixed by copying the real git directory's contents into
-# <dest>/.git (a real directory, not a gitlink) and stripping any
-# core.worktree override from its config, making the copy a genuinely
-# self-contained repository whose worktree is itself.
+# A submodule's .git is a gitlink pointing at the real git directory nested under
+# the superproject's .git/modules/<path>. Copying that file verbatim is unsafe
+# either way: the path it points at doesn't exist in the mirror (mirror_source
+# excludes /.git), and if instead repointed at the original gitdir's absolute path,
+# that gitdir's own core.worktree still points at the original checkout, so git
+# commands would silently operate there instead of the mirror. Fixed by copying the
+# real git directory's contents into <dest>/.git (a real directory, not a gitlink)
+# and stripping any core.worktree override, making the copy self-contained.
 #
 # Expected -D arguments: IN_SOURCE_DIR, DEST_DIR.
 cmake_minimum_required(VERSION 3.21)
@@ -73,17 +67,14 @@ if(_rc)
   message(FATAL_ERROR "Cardinal: failed to mirror git directory '${_real_gitdir}' into '${DEST_DIR}/.git'")
 endif()
 
-# Strip any core.worktree override -- see the file-level comment above.
-# `--file <path>` targets the config file directly, rather than going
-# through git's normal repo/worktree discovery (which is exactly what's
-# broken here, since core.worktree still points at the original checkout
-# at this point). `git config --unset` exits 5 (not 0) when the key was
-# never set, which isn't an error here -- e.g. IN_SOURCE_DIR wasn't
-# itself a submodule. That exit code is checked explicitly, rather than
-# swallowed outright, so a genuine transient failure isn't
-# indistinguishable from the harmless "wasn't set" case; one retry is
-# cheap insurance against such a failure, and a warning (not a hard
-# error) surfaces if the config still isn't clean afterward.
+# Strip any core.worktree override -- see the file-level comment above. `--file
+# <path>` targets the config file directly rather than going through git's normal
+# discovery (broken here, since core.worktree still points at the original
+# checkout). `git config --unset` exits 5, not 0, when the key was never set (e.g.
+# IN_SOURCE_DIR wasn't itself a submodule) -- checked explicitly so a genuine
+# transient failure isn't indistinguishable from that harmless case; one retry is
+# cheap insurance, with a warning (not a hard error) if the config still isn't
+# clean afterward.
 execute_process(
   COMMAND git config --file "${DEST_DIR}/.git/config" --unset core.worktree
   RESULT_VARIABLE _unset_rc)

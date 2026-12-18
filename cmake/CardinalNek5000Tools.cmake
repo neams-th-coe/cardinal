@@ -12,44 +12,31 @@
 #               genbox/genmap can be compiled to handle>
 #   [DEPENDS ...])
 #
-# Resolved the same way as any of Cardinal's real git submodules
-# (cardinal_add_submodule_dependency) -- mirror an in-source checkout if
-# present, else clone -- but deliberately isn't one: unlike every other
-# contrib/ dependency, there's no commit to pin (the user asked for
-# whatever the latest Nek5000 is, not a fixed version tracked in
-# .gitmodules), and Nek5000 has no CMake build of its own to configure, just
-# tools/maketools (a bash script driving a handful of tiny per-tool
-# Makefiles). So this reimplements just the two resolution tiers that
-# actually apply here, rather than reusing that function outright:
-#   - already checked out under LOCAL_PATH: mirrored into the build tree on
-#     every build, exactly like a real submodule would be
-#     (CardinalMirrorSubmodule.cmake already handles a plain, non-submodule
-#     .git directory correctly -- see its own header comment).
+# Resolved the same way as a real git submodule (cardinal_add_submodule_dependency)
+# -- mirror an in-source checkout if present, else clone -- but isn't one: there's
+# no commit to pin (latest Nek5000, not a fixed .gitmodules version) and no CMake
+# build to configure, just tools/maketools (a bash script driving per-tool
+# Makefiles). So this reimplements just the two tiers that apply:
+#   - already checked out under LOCAL_PATH: mirrored into the build tree every
+#     build, like a real submodule (CardinalMirrorSubmodule.cmake already handles a
+#     plain, non-submodule .git directory).
 #   - otherwise: a plain shallow clone of the current default-branch tip.
-#     ExternalProject's own native GIT_REPOSITORY/GIT_TAG support (rather
-#     than CardinalGitFetchBySha.cmake's harder-case handling, used for
-#     Cardinal's real, pinned submodules) is fine here -- that script exists
-#     to fetch a commit that might not be reachable from any branch tip;
-#     here we deliberately always want whatever the current tip *is*.
-#     UPDATE_DISCONNECTED so it's a true one-time clone -- there's no
-#     pinned commit to re-sync to, and silently re-fetching a moving
-#     "latest" on every later build would make the tools' exact version
-#     depend on when you last happened to build, not a deliberate choice
-#     (as with every other dependency here, delete the build tree to pick
-#     up a newer Nek5000).
+#     ExternalProject's native GIT_REPOSITORY/GIT_TAG is fine here (unlike
+#     CardinalGitFetchBySha.cmake, used for pinned submodules that might be
+#     unreachable from any branch) since we always want the current tip.
+#     UPDATE_DISCONNECTED makes it a true one-time clone -- silently re-fetching a
+#     moving "latest" on every build would make the tools' version depend on when
+#     you last built, not a deliberate choice (delete the build tree to pick up a
+#     newer Nek5000, as with every other dependency here).
 #
-# maketools itself builds in place under SOURCE_DIR/tools (relative paths
-# baked into the script -- ./maketools.inc, ../bin, ...), so BINARY_DIR is
-# set there directly rather than the usual separate build tree, and its own
-# per-tool Makefiles have at least one target (the final link) that's
-# unconditionally re-run rather than properly no-op'd when unchanged
-# (confirmed: e.g. tools/genbox/makefile's "genbox" target names a file
-# that's never actually created at that path -- the recipe writes to
-# $(prefix)/genbox instead -- so it can never be seen as up to date); rather
-# than fight that upstream, BUILD_ALWAYS is just accepted as this
-# dependency's normal cost, same as the MOOSE prereq scripts' own
-# `--fast` step -- a handful of small Fortran/C tools relink in well under
-# a second.
+# maketools builds in place under SOURCE_DIR/tools (relative paths baked into the
+# script), so BINARY_DIR points there directly instead of a separate build tree.
+# Its own per-tool Makefiles don't properly no-op when unchanged (e.g.
+# tools/genbox/makefile's "genbox" target names a file that's never actually
+# created there -- the recipe writes to $(prefix)/genbox instead -- so it can never
+# be seen as up to date); rather than fight that upstream, BUILD_ALWAYS is accepted
+# as this dependency's normal cost, same as the MOOSE prereq scripts' `--fast` step
+# -- these tools relink in well under a second.
 include_guard(GLOBAL)
 include(ExternalProject)
 include(CardinalDependency)
@@ -63,12 +50,10 @@ function(cardinal_add_nek5000_tools name)
 
   set(_prefix ${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${name}-prefix)
 
-  # bash -c, not a bare BUILD_COMMAND list: maketools takes its tool
-  # selection as separate positional words (e.g. "core", or "genbox
-  # genmap"), and DEP_TOOLS is a single, possibly multi-word string -- a
-  # shell splits that itself exactly like a user typing `./maketools
-  # <TOOLS>` by hand would get, with no CMake-side list-vs-string
-  # bookkeeping to keep in sync with maketools' own argument parsing.
+  # bash -c, not a bare BUILD_COMMAND list: maketools takes its tool selection as
+  # separate positional words (e.g. "core", or "genbox genmap"), and DEP_TOOLS is a
+  # single possibly multi-word string -- a shell splits that the same way a user
+  # typing `./maketools <TOOLS>` by hand would get.
   set(_build_cmd bash -c
     "mkdir -p '${DEP_INSTALL_DIR}' && bash maketools ${DEP_TOOLS}")
 
@@ -108,11 +93,8 @@ function(cardinal_add_nek5000_tools name)
       GIT_TAG                 master
       GIT_SHALLOW             TRUE
       GIT_PROGRESS            TRUE
-      # "" (CMake's documented way to fetch no submodules), not the
-      # default: Nek5000's own .gitmodules pulls in the whole separate
-      # NekExamples repo (its "examples" submodule) -- irrelevant to
-      # building tools/, and not something a tools-only build should need
-      # to clone.
+      # "" (fetch no submodules), not the default: Nek5000's own .gitmodules pulls
+      # in the whole separate NekExamples repo -- irrelevant to building tools/.
       GIT_SUBMODULES          ""
       UPDATE_DISCONNECTED     TRUE
       CONFIGURE_COMMAND       ${CMAKE_COMMAND} -E true

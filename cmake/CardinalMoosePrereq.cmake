@@ -2,29 +2,23 @@ include_guard(GLOBAL)
 include(ExternalProject)
 
 # cardinal_add_moose_prereq(<name>
-#   SCRIPT   <absolute path to contrib/moose/scripts/update_and_rebuild_*.sh>
-#   SOURCE_DIR <the dependency's natural in-tree location, e.g.
-#              <moose>/petsc -- informational/tracking only; the script
-#              itself decides where it operates from its own location>
-#   ENV      <VAR=value ...>       # exported for both CONFIGURE and BUILD
+#   SCRIPT     <absolute path to contrib/moose/scripts/update_and_rebuild_*.sh>
+#   SOURCE_DIR <the dependency's natural in-tree location, e.g. <moose>/petsc --
+#              informational only; the script decides where it operates>
+#   ENV        <VAR=value ...>       # exported for both CONFIGURE and BUILD
 #   [SCRIPT_ARGS <extra args, CONFIGURE (full run) only>]
 #   [DEPENDS ...])
 #
-# These scripts couple configure+build into one call in their default mode,
-# but ExternalProject tracks configure/build as independent steps with
-# independent staleness. Deliberately split:
-#   - CONFIGURE_COMMAND = the full non-`--fast` script: the *slow* one. It
-#     wipes and reconfigures+rebuilds from scratch, including fetching its
-#     own MOOSE-nested submodule (petsc/libmesh/wasp) if not already
-#     populated -- this is what transparently handles a MOOSE checkout that
-#     doesn't have (all of) its own submodules initialized.
-#   - BUILD_COMMAND = the `--fast` invocation (build+install only, no
-#     configure, no fetch), with BUILD_ALWAYS so it reruns every
-#     `cmake --build` -- cheap when nothing changed, but picks up someone
-#     hand-editing the dependency's source in place without forcing a full
+# These scripts couple configure+build in one call by default, but ExternalProject
+# tracks them as independent steps with independent staleness. Deliberately split:
+#   - CONFIGURE_COMMAND = the full (non-`--fast`) script: wipes and
+#     reconfigures+rebuilds from scratch, including fetching the dependency's own
+#     MOOSE-nested submodule (petsc/libmesh/wasp) if not already populated.
+#   - BUILD_COMMAND = the `--fast` invocation (build+install only, no configure/fetch),
+#     with BUILD_ALWAYS so it reruns every `cmake --build` -- cheap when nothing
+#     changed, but picks up a hand-edit to the dependency's source without a full
 #     reconfigure.
-#   - INSTALL_COMMAND = no-op: both of the above already install
-#     internally.
+#   - INSTALL_COMMAND = no-op: both of the above already install internally.
 #   - DOWNLOAD_COMMAND = no-op: the script handles its own submodule fetch.
 function(cardinal_add_moose_prereq name)
   set(oneValueArgs SCRIPT SOURCE_DIR)

@@ -1,25 +1,12 @@
-# cmake -P script: build-time (not configure-time) safety check that the
-# ambient shell's METHOD environment variable, if set, still matches the
-# METHOD this build was actually configured for.
+# cmake -P script: build-time safety check that the ambient METHOD env var, if set,
+# still matches what this build was configured for. METHOD is frozen at *configure*
+# time (see CMakeLists.txt) -- `cmake --build`/`make` never re-reads $ENV{METHOD}, so
+# e.g. `METHOD=opt cmake --build build` on a dbg-configured tree silently keeps
+# building dbg. Runs as the first step of the `cardinal` target, under the real
+# invocation's environment (unlike the rest of that target's recipe, which runs under
+# a METHOD=${_cardinal_method} override and so can't see this).
 #
-# METHOD is frozen into the final "build cardinal" custom target's generated
-# recipe at *configure* time (see the CMAKE_BUILD_TYPE/METHOD block near the
-# top of CMakeLists.txt, and the METHOD=${_cardinal_method} note on that
-# target) -- exactly like NEKRS_HOME/PETSC_DIR/etc, `cmake`'s own generated
-# Makefiles never re-read $ENV{METHOD} on a later `cmake --build`/`make`,
-# only on an actual reconfigure. Confirmed directly by testing: with a build
-# already configured for METHOD=dbg, `METHOD=opt cmake --build build` (no
-# reconfigure) silently keeps building cardinal-dbg -- the new METHOD is
-# simply never consulted anywhere. That's surprising enough to be worth an
-# explicit error instead of a silent no-op, so this script re-checks METHOD
-# at real build time, as the first step of the `cardinal` custom target,
-# using whatever the *current* invocation's environment actually holds
-# (unlike the rest of that target's recipe, which runs under a
-# `${CMAKE_COMMAND} -E env METHOD=${_cardinal_method} ...` override and so
-# can never see this).
-#
-# Expected -D argument: CARDINAL_METHOD (the METHOD this build was
-# configured for -- CMakeLists.txt's own derived _cardinal_method).
+# Expected -D argument: CARDINAL_METHOD (the METHOD this build was configured for).
 cmake_minimum_required(VERSION 3.21)
 
 if(NOT DEFINED CARDINAL_METHOD OR CARDINAL_METHOD STREQUAL "")

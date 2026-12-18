@@ -1,105 +1,72 @@
-# cmake -P script: installs Cardinal -- the app (cardinal-opt, cardinal-dbg,
-# or whichever METHOD this build was configured for -- see CARDINAL_APP
-# below), the MOOSE framework/module libraries it links, and nekRS/OpenMC/
-# MOAB/Embree/double-down/DAGMC/nuclear_data -- into CARDINAL_FINAL_INSTALL_
-# DIR as a self-contained, relocatable install: one that keeps working after
-# CARDINAL_STAGE_DIR (the CMake build tree, which includes
-# CARDINAL_INSTALL_DIR, the *staging* copy of those last six dependencies
-# built up as a side effect of the ordinary build) is deleted.
+# cmake -P script: installs Cardinal -- cardinal-<method> (CARDINAL_APP), the
+# MOOSE framework/module libraries it links, and nekRS/OpenMC/MOAB/Embree/
+# double-down/DAGMC/nuclear_data -- into CARDINAL_FINAL_INSTALL_DIR as a
+# self-contained, relocatable install that keeps working after CARDINAL_STAGE_DIR
+# (the build tree, which includes CARDINAL_INSTALL_DIR, the staging copy of those
+# last six dependencies built up by the ordinary build) is deleted.
 #
-# Two things happen here, in order:
+# Two steps, in order:
 #
-# 1. CARDINAL_INSTALL_DIR's own staged tree (nekRS/OpenMC/MOAB/Embree/
-#    double-down/DAGMC/nuclear_data, already a complete install of those
-#    six from their own ExternalProject_Add install steps, all merged
-#    together into one shared prefix -- CONTRIB_INSTALL_DIR ?= $(CARDINAL_
-#    DIR)/install in Cardinal's own Makefile.cardinal, used identically by
-#    every one of the six, is that same merge, so this isn't a superbuild
-#    quirk) is copied wholesale into CARDINAL_FINAL_INSTALL_DIR/install
-#    (a no-op only in the uncommon case where that and CARDINAL_INSTALL_
-#    DIR already happen to be the same path -- CMAKE_INSTALL_PREFIX's own
-#    default, see CMakeLists.txt, deliberately avoids that coinciding, so
-#    this real copy is the normal case, not the exception). Kept in its
-#    own subdirectory, not the final prefix's root, precisely because
-#    it's a merge of six independent projects' install trees (one of
-#    them, nekRS, scatters a fair amount of loose top-level content of
-#    its own -- LICENSE, examples/, gslib/, modulefiles/, ... -- found
-#    live) -- mixed in with the app's own bin/lib/share below, that
-#    would bury cardinal-opt itself in a pile of unrelated files. Every
-#    ELF file in the copy (executables, libraries) gets its RPATH
-#    rewritten the same way as step 2 below, since these were built
-#    assuming they'd live at CARDINAL_INSTALL_DIR specifically (e.g.
-#    MOAB's own CMAKE_INSTALL_RPATH is set to that exact absolute path --
-#    see CMakeLists.txt) and would otherwise reach back into
+# 1. CARDINAL_INSTALL_DIR's staged tree (the six dependencies, already merged into
+#    one shared prefix -- the same CONTRIB_INSTALL_DIR merge Makefile.cardinal
+#    uses) is copied wholesale into CARDINAL_FINAL_INSTALL_DIR/install. Kept in its
+#    own subdirectory rather than the final prefix's root because it's a merge of
+#    six independent install trees (nekRS alone scatters LICENSE, examples/,
+#    gslib/, modulefiles/, ... at its top level) that would otherwise bury
+#    cardinal-opt in unrelated files. Every ELF file in the copy gets its RPATH
+#    rewritten the same way as step 2, since these were built assuming they'd live
+#    at CARDINAL_INSTALL_DIR specifically (e.g. MOAB's CMAKE_INSTALL_RPATH is set
+#    to that exact absolute path) and would otherwise reach back into
 #    CARDINAL_STAGE_DIR once copied elsewhere.
-# 2. cardinal-opt and the MOOSE framework/module libraries it needs --
-#    which, unlike the six above, have no install step of their own at
-#    all -- go into CARDINAL_FINAL_INSTALL_DIR's own bin/lib/share
-#    (*not* nested under install/ alongside step 1 -- MOOSE's own
-#    installed-data-file lookup, see below, hardcodes an <exe-dir>/../
-#    share/<name>/data convention that requires the app to sit directly
-#    under the real prefix, not an extra level down).
+# 2. cardinal-opt and the MOOSE framework/module libraries it needs -- which have
+#    no install step of their own -- go directly into CARDINAL_FINAL_INSTALL_DIR's
+#    own bin/lib/share, not nested under install/ like step 1: MOOSE's own
+#    installed-data-file lookup hardcodes an <exe-dir>/../share/<name>/data
+#    convention that requires the app to sit directly under the real prefix.
 #
-# Why this needs more than a plain copy: cardinal-opt's own RUNPATH (and,
-# critically, the RUNPATH baked into *each* of the MOOSE framework/module
-# libraries it links -- confirmed directly with readelf -d) is a list of
-# absolute paths into CARDINAL_STAGE_DIR (contrib/moose/framework,
-# contrib/moose/modules/*/lib, lib/, test/lib/, ...), alongside genuinely
-# external ones (/opt/petsc/lib, /opt/openmpi/lib, ...). DT_RUNPATH is
-# *not* transitive -- glibc's loader only consults the RUNPATH of the
-# object doing the lookup, not the top-level executable's -- which is
-# exactly why each of these libraries carries its own RUNPATH pointing at
-# its sibling libraries in the first place. So merely copying the files
-# without also rewriting each one's own RUNPATH would still reach back
-# into the (now-deleted) build tree the moment the loader resolves a
-# second-level dependency.
+# Why a plain copy isn't enough: cardinal-opt's own RUNPATH, and critically each
+# MOOSE framework/module library's own RUNPATH (confirmed with readelf -d), is a
+# list of absolute paths into CARDINAL_STAGE_DIR, alongside genuinely external ones
+# (/opt/petsc/lib, ...). DT_RUNPATH is not transitive -- the loader only consults
+# the RUNPATH of the object doing the lookup, not the top-level executable's --
+# which is exactly why each library carries its own RUNPATH to its siblings. So
+# copying without rewriting each file's own RUNPATH would reach back into the
+# (deleted) build tree the moment the loader resolves a second-level dependency.
 #
-# Step 2's approach: build an index of every *.so* under Cardinal's own
-# compiled output plus contrib/moose (the framework/modules, and -- if
-# built from source -- PETSc/libMesh/WASP too, all of which land
-# somewhere under there), then walk each DT_NEEDED name via
-# `patchelf --print-needed` (repeated on every newly-found library, for
-# the full transitive closure) and copy+relink whatever matches that
-# index; a name that doesn't match is left alone (a genuine system/
-# container/module lib, or one of the six dependencies step 1 already
-# handled).
+# Step 2's method: index every *.so* under Cardinal's own output plus contrib/moose
+# (framework/modules, and PETSc/libMesh/WASP too if built from source), then walk
+# each DT_NEEDED name via `patchelf --print-needed` (repeated on every newly-found
+# library, for the full transitive closure) and copy+relink whatever matches; a
+# name that doesn't match is a genuine system/container/module lib, or one of the
+# six dependencies step 1 already handled.
 #
-# Deliberately *not* implemented via `ldd`, which resolves each NEEDED
-# name through the object's actual RUNPATH: found live, that approach
-# broke on the *second* install onward, because by then CARDINAL_APP's
-# own RUNPATH already contains CARDINAL_INSTALL_DIR/lib (Cardinal's own
-# Makefile bakes CONTRIB_INSTALL_DIR in there, ahead of the build-tree
-# paths -- confirmed with readelf -d) -- which, after a first install,
-# already holds copies of these same libraries. `ldd` would resolve
-# straight to that earlier copy instead of the authoritative
-# CARDINAL_STAGE_DIR original, silently poisoning every install after the
-# first into never picking up a rebuilt library again. Consulting a
-# pre-built index instead of asking the loader to resolve anything
-# sidesteps that class of bug entirely.
+# Deliberately not implemented via `ldd`, which resolves each NEEDED name through
+# the object's actual RUNPATH: that breaks on the second install onward, because by
+# then CARDINAL_APP's own RUNPATH already contains CARDINAL_INSTALL_DIR/lib (ahead
+# of the build-tree paths), which after a first install already holds copies of
+# these libraries -- `ldd` would resolve to that stale copy instead of the
+# authoritative CARDINAL_STAGE_DIR original, silently poisoning every install after
+# the first. A pre-built index sidesteps this by never asking the loader to
+# resolve anything.
 #
-# Relinking in step 2 isn't purely "flatten into lib/", either:
-# cardinal-opt's own RUNPATH carries a *separate* entry for
-# CARDINAL_INSTALL_DIR/lib (found live -- initially collapsed into the
-# same flat lib/-relative target as its MOOSE entries, which broke it
-# outright once step 1 started nesting the staged dependencies under
-# install/ instead of sharing CARDINAL_FINAL_INSTALL_DIR's own lib/ with
-# them). See cardinal_install_relink's own comment below for how the two
-# kinds of entry are told apart and remapped differently.
+# Relinking in step 2 isn't a pure flatten into lib/, either: cardinal-opt's own
+# RUNPATH carries a separate entry for CARDINAL_INSTALL_DIR/lib, which must be
+# remapped differently from its MOOSE entries -- see cardinal_install_relink below
+# for how the two are told apart.
 #
 # Expected -D arguments:
 #   CARDINAL_APP               - path to the built cardinal-<method> executable
 #   CARDINAL_STAGE_DIR         - the build tree root (CMAKE_BINARY_DIR)
 #   CARDINAL_INSTALL_DIR       - nekRS/OpenMC/MOAB/Embree/double-down/DAGMC/
-#                                 nuclear_data's fixed staging location
-#                                 (always CARDINAL_STAGE_DIR/install)
+#                                 nuclear_data's fixed staging location (always
+#                                 CARDINAL_STAGE_DIR/install)
 #   CARDINAL_FINAL_INSTALL_DIR - the real, user-facing install prefix
-#                                 (CMAKE_INSTALL_PREFIX): the app's own
-#                                 bin/lib/share go directly here, the
-#                                 staged dependencies under this/install
-#   CARDINAL_SOURCE_DIR        - the Cardinal checkout CMake was
-#                                 configured from (CMAKE_SOURCE_DIR); only
-#                                 used to decide whether to add the
-#                                 cardinal-opt root symlink below
+#                                 (CMAKE_INSTALL_PREFIX): the app's own bin/lib/share
+#                                 go directly here, staged dependencies under
+#                                 this/install
+#   CARDINAL_SOURCE_DIR        - the Cardinal checkout CMake was configured from
+#                                 (CMAKE_SOURCE_DIR); only used to decide whether to
+#                                 add the cardinal-opt root symlink below
 cmake_minimum_required(VERSION 3.21)
 
 foreach(_required CARDINAL_APP CARDINAL_STAGE_DIR CARDINAL_INSTALL_DIR CARDINAL_FINAL_INSTALL_DIR CARDINAL_SOURCE_DIR)
@@ -133,17 +100,13 @@ set(_final_staged_dir "${_final_install_dir}/install")
 file(MAKE_DIRECTORY "${_final_install_dir}/bin")
 file(MAKE_DIRECTORY "${_final_install_dir}/lib")
 
-# Computes the $ORIGIN-relative replacement for one old RPATH entry
-# already known to be under CARDINAL_INSTALL_DIR -- i.e. one of step 1's
-# six staged dependencies, now living under CARDINAL_FINAL_INSTALL_DIR/
-# install instead. Shared by both relink functions below: cardinal-opt
-# itself needs exactly this, not just its *own* MOOSE libraries -- its
-# RUNPATH carries a separate entry for CARDINAL_INSTALL_DIR/lib (found
-# live: initially missed, since it was collapsed into the same flat
-# lib/-relative target as the MOOSE entries -- broke cardinal-opt with
-# "libocca.so: cannot open shared object file" once step 1 started
-# nesting the staged dependencies under install/ instead of sharing
-# CARDINAL_FINAL_INSTALL_DIR's own lib/ with them).
+# Computes the $ORIGIN-relative replacement for one old RPATH entry already known
+# to be under CARDINAL_INSTALL_DIR -- one of step 1's six staged dependencies, now
+# living under CARDINAL_FINAL_INSTALL_DIR/install instead. Shared by both relink
+# functions below: cardinal-opt needs this too, not just its own MOOSE libraries --
+# its RUNPATH carries a separate entry for CARDINAL_INSTALL_DIR/lib, which must be
+# remapped here rather than collapsed into the flat MOOSE target (doing so broke
+# cardinal-opt with "libocca.so: cannot open shared object file").
 function(cardinal_install_relink_staged_entry entry_abs dest_dir out_var)
   file(RELATIVE_PATH _rel_to_staging "${_staging_install_dir}" "${entry_abs}")
   set(_new_target "${_final_staged_dir}/${_rel_to_staging}")
@@ -156,19 +119,18 @@ function(cardinal_install_relink_staged_entry entry_abs dest_dir out_var)
   endif()
 endfunction()
 
-# Rewrites patchelf's own multi-entry ":"-joined path list. Applied to the
-# *destination* (already-copied) file, using the *source* file's original
-# rpath as input (before it was moved, so the build-tree-vs-external
-# distinction is unambiguous). Each old entry becomes one of:
+# Rewrites patchelf's ":"-joined rpath list. Applied to the destination
+# (already-copied) file, using the source file's original rpath as input (before
+# it was moved, so the build-tree-vs-external distinction is unambiguous). Each old
+# entry becomes one of:
 #   - unchanged, if already $ORIGIN-relative or genuinely external;
-#   - individually remapped under CARDINAL_FINAL_INSTALL_DIR/install, if
-#     it was one of step 1's six staged dependencies (see
-#     cardinal_install_relink_staged_entry above);
-#   - collapsed to the single shared $ORIGIN<origin_suffix> target, if it
-#     was some *other* CARDINAL_STAGE_DIR path (Cardinal's own compiled
-#     output, or a MOOSE framework/module library) -- this is the one
-#     genuinely flattening step, correct here because the caller already
-#     knows dest itself was copied into that same flat target.
+#   - individually remapped under CARDINAL_FINAL_INSTALL_DIR/install, if it was one
+#     of step 1's six staged dependencies (see cardinal_install_relink_staged_entry
+#     above);
+#   - collapsed to the single shared $ORIGIN<origin_suffix> target, if it was some
+#     other CARDINAL_STAGE_DIR path (Cardinal's own output, or a MOOSE
+#     framework/module library) -- the one genuinely flattening step, correct here
+#     since the caller already knows dest was copied into that same flat target.
 function(cardinal_install_relink source_for_rpath dest origin_suffix)
   execute_process(
     COMMAND "${_patchelf}" --print-rpath "${source_for_rpath}"
@@ -185,10 +147,9 @@ function(cardinal_install_relink source_for_rpath dest origin_suffix)
     string(REPLACE ":" ";" _old_rpath_list "${_old_rpath}")
     foreach(_entry IN LISTS _old_rpath_list)
       if(_entry MATCHES "^\\$ORIGIN")
-        # Already self-relative -- unaffected by relocation, and not a
-        # real filesystem path to resolve (get_filename_component(...
-        # ABSOLUTE) would otherwise mangle the literal "$ORIGIN" token
-        # into a bogus path).
+        # Already self-relative -- not a real filesystem path to resolve
+        # (get_filename_component(... ABSOLUTE) would mangle the literal "$ORIGIN"
+        # token into a bogus path).
         list(APPEND _new_entries "${_entry}")
         continue()
       endif()
@@ -218,34 +179,27 @@ function(cardinal_install_relink source_for_rpath dest origin_suffix)
   endif()
 endfunction()
 
-# For the bulk staging-tree copy below: this copy is a structure-
-# preserving *mirror* -- rsync -a reproduces CARDINAL_INSTALL_DIR's own
-# internal layout exactly under CARDINAL_FINAL_INSTALL_DIR/install, one
-# absolute-path move of the whole tree -- unlike cardinal_install_relink
-# above, which additionally *flattens* whatever it copies that ISN'T one
-# of the six staged dependencies (Cardinal's own compiled output, MOOSE
-# framework/module libraries) into one destination directory, so
-# collapsing those specific entries into one fixed $ORIGIN<suffix> is
-# correct there. Every entry this function touches instead gets its own,
+# For the bulk staging-tree copy below: this is a structure-preserving mirror --
+# rsync -a reproduces CARDINAL_INSTALL_DIR's own layout exactly under
+# CARDINAL_FINAL_INSTALL_DIR/install -- unlike cardinal_install_relink above, which
+# additionally flattens whatever it copies that isn't one of the six staged
+# dependencies (Cardinal's own output, MOOSE framework/module libraries) into one
+# destination directory. Every entry this function touches instead gets its own,
 # individually-computed $ORIGIN-relative replacement (via
-# cardinal_install_relink_staged_entry above), not one shared value:
-# collapsing would both point at the wrong place (an install like
-# nekRS's own -- confirmed with readelf -- has *two different*
-# build-tree rpath entries on the same binary, one for lib/ and a
-# separate one for occa/lib/, not interchangeable) and silently drop
-# every entry after the first.
+# cardinal_install_relink_staged_entry above), not one shared value: collapsing
+# would point at the wrong place (nekRS's own install has two different build-tree
+# rpath entries on the same binary, one for lib/ and a separate one for occa/lib/,
+# not interchangeable) and silently drop every entry after the first.
 #
-# An old entry under CARDINAL_STAGE_DIR but *not* under
-# CARDINAL_INSTALL_DIR specifically (e.g. a from-source PETSc/libMesh/
-# WASP lib under contrib/moose, which this copy doesn't touch at all) has
-# no corresponding new location to compute -- left as its original
-# absolute path (a real, narrower limitation: that specific dependency
-# combination isn't fully relocatable yet), with a warning so it's
-# visible rather than silently wrong.
+# An old entry under CARDINAL_STAGE_DIR but not under CARDINAL_INSTALL_DIR
+# specifically (e.g. a from-source PETSc/libMesh/WASP lib under contrib/moose,
+# which this copy doesn't touch) has no corresponding new location -- left as its
+# original absolute path (a real, narrower limitation: that dependency combination
+# isn't fully relocatable yet), with a warning so it's visible rather than silently
+# wrong.
 #
-# Also silently skips anything patchelf doesn't recognize as ELF at all
-# (most files in a large third-party install -- headers, scripts, *.cmake
-# package configs, docs, ...) rather than treating that as an error.
+# Also silently skips anything patchelf doesn't recognize as ELF (most files in a
+# large third-party install -- headers, scripts, *.cmake configs, docs, ...).
 function(cardinal_install_relink_mirrored source dest)
   execute_process(
     COMMAND "${_patchelf}" --print-rpath "${source}"
@@ -265,11 +219,10 @@ function(cardinal_install_relink_mirrored source dest)
   string(REPLACE ":" ";" _old_rpath_list "${_old_rpath}")
   foreach(_entry IN LISTS _old_rpath_list)
     if(_entry MATCHES "^\\$ORIGIN")
-      # Already self-relative (e.g. Embree's own CMake install already
-      # uses $ORIGIN) -- unaffected by relocation, and not a real
-      # filesystem path to resolve (get_filename_component(... ABSOLUTE)
-      # would otherwise mangle the literal "$ORIGIN" token into a bogus
-      # path that could wrongly look like it's inside the build tree).
+      # Already self-relative (e.g. Embree's own CMake install already uses
+      # $ORIGIN) -- not a real filesystem path to resolve
+      # (get_filename_component(... ABSOLUTE) would mangle the literal "$ORIGIN"
+      # token into a bogus path that could wrongly look like it's in the build tree).
       list(APPEND _new_entries "${_entry}")
       continue()
     endif()
@@ -311,11 +264,9 @@ if(NOT _staging_install_dir STREQUAL _final_staged_dir)
     message(FATAL_ERROR "CardinalInstallApp.cmake: rsync of ${_staging_install_dir} to ${_final_staged_dir} failed")
   endif()
 
-  # The whole tree, not just bin/ and lib/ -- a third-party install like
-  # nekRS's own scatters ELF content in other places too (occa/lib/,
-  # gslib/, nek5000/, tools/, ...); cheaper to probe every file (most
-  # calls are a fast, immediate failure below) than to hand-enumerate
-  # every location that happens to matter today.
+  # The whole tree, not just bin/ and lib/ -- nekRS's own install scatters ELF
+  # content elsewhere too (occa/lib/, gslib/, nek5000/, tools/, ...); cheaper to
+  # probe every file (most calls fail fast below) than to hand-enumerate locations.
   file(GLOB_RECURSE _copied_files LIST_DIRECTORIES false "${_final_staged_dir}/*")
   foreach(_dest IN LISTS _copied_files)
     if(IS_SYMLINK "${_dest}")
@@ -369,11 +320,10 @@ function(cardinal_install_needed_names target out_var)
   set(${out_var} "${_names}" PARENT_SCOPE)
 endfunction()
 
-# BFS over the transitive closure of DT_NEEDED names, starting from the
-# app itself: `patchelf --print-needed` only reports *direct* deps, so
-# every newly-copied library's own needed names get pushed back onto the
-# worklist too (replicating what `ldd` gives for free, but through the
-# index above instead of the loader's own path resolution).
+# BFS over the transitive closure of DT_NEEDED names, starting from the app:
+# `patchelf --print-needed` only reports direct deps, so each newly-copied
+# library's own needed names get pushed back onto the worklist too (replicating
+# what `ldd` gives for free, but through the index above, not path resolution).
 cardinal_install_needed_names("${CARDINAL_APP}" _worklist)
 set(_seen "")            # NEEDED names already processed (skip repeats)
 set(_installed_libs "")  # install/lib basenames copied so far, for the summary
@@ -391,11 +341,10 @@ while(_worklist)
   endif()
   list(GET _index_paths ${_idx} _real)
 
-  # Always (re-)copy and relink, even if a same-named file is already
-  # present from an earlier install -- an "install" should always reflect
-  # the current build, same as a plain `make install` never skips a file
-  # just because it already exists; skipping here would let an
-  # already-installed copy quietly go stale across incremental rebuilds.
+  # Always (re-)copy and relink, even if a same-named file already exists from an
+  # earlier install -- an install should always reflect the current build, same as
+  # a plain `make install`; skipping would let it quietly go stale across
+  # incremental rebuilds.
   get_filename_component(_real_name "${_real}" NAME)
   set(_dest "${_final_install_dir}/lib/${_real_name}")
   file(COPY_FILE "${_real}" "${_dest}")
@@ -423,25 +372,19 @@ list(REMOVE_DUPLICATES _installed_libs)
 
 get_filename_component(_app_name "${CARDINAL_APP}" NAME)
 
-# The METHOD this build was actually configured for (opt, dbg, devel, prof,
-# oprof, ...) -- not re-derived independently here, just read back off
-# CARDINAL_APP's own name (cardinal-<method>), so this script automatically
-# tracks whatever CMakeLists.txt's own _cardinal_method resolved to without
-# needing that value passed in separately, and without hardcoding which
-# METHOD values exist. Used below for the module data-dir check, matching
-# MOOSE's own library naming convention (lib<module>-<method>.so).
+# The METHOD this build was configured for (opt, dbg, devel, prof, oprof, ...) is
+# read back off CARDINAL_APP's own name (cardinal-<method>) rather than passed in
+# separately, so this script automatically tracks CMakeLists.txt's
+# _cardinal_method. Used below for the module data-dir check, matching MOOSE's
+# lib<module>-<method>.so naming.
 #
-# FATAL_ERROR, not a warning, if this can't be determined: it's not a
-# cosmetic gap. Registry::determineDataFilePath (framework/src/base/
-# Registry.C) mooseErrors immediately -- not lazily, not only if that
-# module's functionality is actually used -- the moment a registered data
-# path can't be found, and that registration runs via a static initializer
-# at process load, before main() does anything (confirmed directly: a
-# missing MOOSE-framework data dir made cardinal-opt mooseError "on
-# startup", every single invocation). solid_mechanics (SolidMechanicsApp.C)
-# registers one and is always linked into Cardinal's own module set today,
-# so an install missing its data/ directory isn't degraded -- it's a binary
-# that refuses to start at all, while `cardinal-install` reports success.
+# FATAL_ERROR, not a warning, if this can't be determined: Registry::
+# determineDataFilePath (framework/src/base/Registry.C) mooseErrors the moment a
+# registered data path can't be found, via a static initializer that runs before
+# main() -- so a missing data dir isn't a degraded install, it's a binary that
+# refuses to start at all while `cardinal-install` reports success. (Confirmed
+# directly: a missing framework data dir made cardinal-opt mooseError on startup.)
+# solid_mechanics (SolidMechanicsApp.C) registers one and is always linked today.
 if(_app_name MATCHES "^cardinal-(.+)$")
   set(_app_method "${CMAKE_MATCH_1}")
 else()
@@ -459,21 +402,16 @@ file(CHMOD "${_app_dest}" PERMISSIONS
   WORLD_READ WORLD_EXECUTE)
 cardinal_install_relink("${CARDINAL_APP}" "${_app_dest}" "/../lib")
 
-# Convenience symlink at the prefix root, alongside install/ -- so the
-# app is reachable as CARDINAL_FINAL_INSTALL_DIR/cardinal-opt too,
-# matching where the native Makefile build puts it (the checkout root,
-# no bin/ of its own). Safe wherever it's added: MOOSE's own
-# Moose::getExec() (framework/src/utils/ExecutablePath.C) resolves the
-# running executable's path via readlink("/proc/<pid>/exe"), which the
-# kernel always resolves to the real underlying file regardless of which
-# symlink (if any) was used to invoke it -- so running the app through
-# this symlink still correctly finds CARDINAL_FINAL_INSTALL_DIR/share/
-# <name>/data, the same as running bin/cardinal-opt directly. Only added
-# when CARDINAL_FINAL_INSTALL_DIR *is* the Cardinal checkout itself
-# (e.g. --install-prefix $(pwd), see with_cmake.md) -- that's the one
-# case the "matches the native Makefile build" comparison is actually
-# about; for an arbitrary/unrelated install prefix there's no checkout
-# for the symlink to be matching the layout of, so it'd just be clutter.
+# Convenience symlink at the prefix root, alongside install/ -- so the app is
+# reachable as CARDINAL_FINAL_INSTALL_DIR/cardinal-opt too, matching where the
+# native Makefile build puts it. Safe wherever added: MOOSE's Moose::getExec()
+# resolves the running executable's path via readlink("/proc/<pid>/exe"), which the
+# kernel always resolves to the real file regardless of which symlink was used to
+# invoke it -- so running through this symlink still finds
+# CARDINAL_FINAL_INSTALL_DIR/share/<name>/data correctly. Only added when
+# CARDINAL_FINAL_INSTALL_DIR is the Cardinal checkout itself (e.g.
+# --install-prefix $(pwd), see with_cmake.md); for an unrelated install prefix
+# there's no checkout layout for it to match, so it'd just be clutter.
 get_filename_component(_source_dir_abs "${CARDINAL_SOURCE_DIR}" ABSOLUTE)
 if(_final_install_dir STREQUAL _source_dir_abs)
   set(_app_root_link "${_final_install_dir}/${_app_name}")
@@ -481,32 +419,23 @@ if(_final_install_dir STREQUAL _source_dir_abs)
   file(CREATE_LINK "bin/${_app_name}" "${_app_root_link}" SYMBOLIC)
 endif()
 
-# Runtime library loading isn't the only thing "whatever it needs to run"
-# covers -- MOOSE's own Registry::determineDataFilePath (framework/src/
-# base/Registry.C) looks for each registered app/module's "data" directory
-# at a documented, already-relocatable convention:
+# Runtime library loading isn't the only thing "whatever it needs to run" covers --
+# MOOSE's Registry::determineDataFilePath (framework/src/base/Registry.C) looks for
+# each registered app/module's "data" directory at a documented convention:
 #   <exe-dir>/../share/<name>/data   (installed)
 #   <in-tree path relative to the registering *App.C>   (fallback)
-# Found live: cardinal-opt (built here, then run with CARDINAL_STAGE_DIR
-# moved out of the way) immediately mooseError'd on startup --
-# "Failed to determine data file path for 'moose'" -- since neither
-# location existed. Every MOOSE app/module that registers one (grep for
-# registerAppDataFilePath) requires its own literally-named "data"
-# directory alongside its own source (Registry.C enforces this), so rather
-# than hardcode which of Cardinal's linked modules happen to register one
-# today, just check: the framework's own (registered as "moose", always
-# needed) plus, for every module library actually copied above, whether
-# that module has its own data/ dir (module directory name == registered
-# name in every case observed, e.g. modules/solid_mechanics/data ->
-# "solid_mechanics") -- a plain filesystem check, so it stays correct
-# regardless of which modules a given ENABLE_* configuration links in.
+# Without either, cardinal-opt mooseErrors on startup (confirmed directly, once
+# CARDINAL_STAGE_DIR was moved out of the way). Every registering module needs its
+# own literally-named "data" directory alongside its source, so rather than
+# hardcode which linked modules register one, just check the framework's own
+# (always needed) plus, for every module library actually copied above, whether it
+# has a matching data/ dir (module directory name == registered name in every case
+# observed) -- a plain filesystem check that stays correct regardless of which
+# modules a given ENABLE_* configuration links in.
 #
-# The METHOD-matching regex below uses _app_method (read off CARDINAL_APP's
-# own name above), not a hardcoded opt/dbg alternation -- MOOSE module
-# libraries are named lib<module>-<method>.so for every METHOD (devel,
-# prof, oprof included, not just opt/dbg), so matching literally whatever
-# method the app itself was built for is both simpler and correct for all
-# five, rather than needing this list kept in sync with libmesh_method.m4's.
+# The METHOD-matching regex below uses _app_method (read off CARDINAL_APP's name
+# above), not a hardcoded opt/dbg alternation, since MOOSE module libraries are
+# named lib<module>-<method>.so for every METHOD.
 function(cardinal_install_data_dir name data_dir)
   if(IS_DIRECTORY "${data_dir}")
     file(MAKE_DIRECTORY "${_final_install_dir}/share/${name}")
