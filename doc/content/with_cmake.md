@@ -144,18 +144,20 @@ ccmake build
 [Nek5000's own mesh tools](https://nek5000.github.io/NekDoc/tools.html) -- `exo2nek` and
 `gmsh2nek` by default, the two actually used in Cardinal's own tutorials and
 [nek_tools.md](nek_tools.md) -- are also built by default (`cmake --build build`), landing in
-`build/install/bin`. Building these two specifically needs network access, `wget`, and `openssl`.
-Unlike every other dependency here, there's no pinned version to track -- it's always whatever
-the latest [Nek5000](https://github.com/Nek5000/Nek5000) is at the time you first configure/build
-(delete `build/` to pick up a newer one), fetched fresh unless you already have your own checkout at
-`contrib/Nek5000` (mirrored in instead, same as any other dependency here). Configure with
-`-DENABLE_NEK5000_TOOLS=OFF` to skip them, or `-DNEK5000_TOOLS_LIST="..."` to build a different
-set instead -- `"core"` (`genmap`, `genbox`, `n2to3`, `reatore2`, `nekmerge`; no network access
-needed), `"all"`, or a specific space-separated list of tool names -- and
-`-DNEK5000_TOOLS_MAXNEL=<n>` to raise the default element-count limit those tools are compiled
-with. This target is entirely independent of the rest of the build -- it doesn't need MOOSE,
-PETSc, libMesh, or Cardinal itself, so `cmake --build build --target nek5000-tools` works right
-after configuring, with nothing else built first.
+`build/install/bin`, and need network access, `wget`, and `openssl` to build.
+
+- +No pinned version+: unlike every other dependency here, it's always whatever the latest
+  [Nek5000](https://github.com/Nek5000/Nek5000) is at the time you first configure/build (delete
+  `build/` to pick up a newer one), fetched fresh unless you already have your own checkout at
+  `contrib/Nek5000` (mirrored in instead, same as any other dependency here).
+- +Configure options+: `-DENABLE_NEK5000_TOOLS=OFF` skips them entirely;
+  `-DNEK5000_TOOLS_LIST="..."` builds a different set instead -- `"core"` (`genmap`, `genbox`,
+  `n2to3`, `reatore2`, `nekmerge`; no network access needed), `"all"`, or a specific
+  space-separated list of tool names; `-DNEK5000_TOOLS_MAXNEL=<n>` raises the default
+  element-count limit they're compiled with.
+- +Independent of the rest of the build+: doesn't need MOOSE, PETSc, libMesh, or Cardinal itself,
+  so `cmake --build build --target nek5000-tools` works right after configuring, with nothing else
+  built first.
 
 ## Building
   id=build
@@ -201,12 +203,12 @@ export NEKRS_HOME=$HOME/cardinal/build/install
 export OPENMC_CROSS_SECTIONS=${HOME}/cross_sections/endfb-vii.1-hdf5/cross_sections.xml
 ```
 
-If libMesh is pre-built (`LIBMESH_DIR` given), the compilers used to build it are read back from it
-directly and used for everything else too, for toolchain consistency -- `CC`/`CXX`/`FC` in the
-environment don't come into it. Otherwise (building libMesh from source), the real MPI compilers are
-found automatically -- there's no need to set `CC`/`CXX`/`FC` yourself, and no need for the
-`export CC=mpicc`/`CXX=mpicxx`/`FC=mpif90` the Makefile workflow sometimes needs depending on which
-modules happen to be loaded.
+- +If libMesh is pre-built+ (`LIBMESH_DIR` given), the compilers used to build it are read back
+  from it directly and used for everything else too, for toolchain consistency -- `CC`/`CXX`/`FC`
+  in the environment don't come into it.
+- +Otherwise+ (building libMesh from source), the real MPI compilers are found automatically --
+  no need to set `CC`/`CXX`/`FC` yourself, or the `export CC=mpicc`/`CXX=mpicxx`/`FC=mpif90` the
+  Makefile workflow sometimes needs depending on which modules happen to be loaded.
 
 #### GPU/OCCA Backend
   id=gpu
@@ -308,11 +310,11 @@ If you encounter issues while compiling, check out our [compile-time troubleshoo
 Note that, per [#overview] above, `cardinal-opt` here lives in `build/`, not in the top-level
 repository checkout.
 
-!alert note title=Installing
+!alert! note title=Installing
 `build/` isn't meant to be kept around forever, but by default nothing needed to actually *run*
 Cardinal -- `cardinal-opt` itself, the MOOSE framework/module libraries it links, and
-nekRS/OpenMC/MOAB/Embree/Double-Down/[!ac](DAGMC) -- exists anywhere else.
-Running:
+nekRS/OpenMC/MOAB/Embree/Double-Down/[!ac](DAGMC) -- exists anywhere else. Installing copies all
+of that out:
 
 ```
 cmake --install build --prefix /path/to/install
@@ -320,34 +322,30 @@ cmake --install build --prefix /path/to/install
 
 (equivalently, `cmake --build build --target install`, or set `CMAKE_INSTALL_PREFIX` at configure
 time with `--install-prefix /path/to/install`; default is `build/dist` -- see [#options] above)
-copies all of it into `/path/to/install`, rewriting RPATHs so the result no longer depends on
-`build/` at all -- safe to run from `/path/to/install/bin/cardinal-opt` even after deleting
-`build/` entirely. Laid out to look like `cardinal-opt`'s own checkout, not a pile of every
-dependency's files merged together: `cardinal-opt`, its own `lib/`, and `share/` sit directly
-under `/path/to/install`, while nekRS/OpenMC/MOAB/Embree/Double-Down/DAGMC --
-which install as one shared tree, matching the native Makefile build's own `CARDINAL_DIR/install`
--- go into `/path/to/install/install`. Nothing is copied there until you ask for it: like any
-other CMake project, `CMAKE_INSTALL_PREFIX` is left alone during the ordinary build, and changing
-it (`ccmake` included) never invalidates anything already built.
 
-Installing directly into your source checkout (`cmake --install build --prefix $(pwd)`, from
-inside the checkout) additionally symlinks `cardinal-opt` at the checkout root to
-`bin/cardinal-opt`, matching where the native Makefile build puts it -- skipped for any other
-install prefix, where there's no checkout layout for it to be matching.
-
-Installing always installs whichever `cardinal-<method>` this configuration last built (see
-[#compiling] above) -- so you can have both `cardinal-opt` and `cardinal-dbg` (or any other
-`METHOD`) installed at once, in the *same* `build/` and the *same* `/path/to/install`, just by
-reconfiguring and reinstalling in between, e.g.:
+- +RPATHs are rewritten+, so the result no longer depends on `build/` at all -- safe to run from
+  `/path/to/install/bin/cardinal-opt` even after deleting `build/` entirely.
+- +Laid out like `cardinal-opt`'s own checkout+, not a pile of every dependency's files merged
+  together: `cardinal-opt`, its own `lib/`, and `share/` sit directly under `/path/to/install`,
+  while nekRS/OpenMC/MOAB/Embree/Double-Down/DAGMC -- which install as one shared tree, matching
+  the native Makefile build's own `CARDINAL_DIR/install` -- go into `/path/to/install/install`.
+- +Nothing is copied until you ask for it+: like any other CMake project, `CMAKE_INSTALL_PREFIX`
+  is left alone during the ordinary build, and changing it (`ccmake` included) never invalidates
+  anything already built.
+- +Installing into your own checkout+ (`cmake --install build --prefix $(pwd)`, from inside the
+  checkout) additionally symlinks `cardinal-opt` at the checkout root to `bin/cardinal-opt`,
+  matching where the native Makefile build puts it -- skipped for any other install prefix, since
+  there's no checkout layout there for it to match.
+- +Installs whichever `cardinal-<method>` was last built+ (see [#compiling] above), and only adds
+  files -- never removes them. So `cardinal-opt` and `cardinal-dbg` (or any other `METHOD`) can
+  both end up installed at once, in the *same* `build/` and *same* `/path/to/install`, just by
+  reconfiguring and reinstalling in between, each picking up only its own method-suffixed
+  libraries (no risk of `cardinal-opt` picking up a Debug library or vice versa):
 
 ```
 cmake --build build -j8 && cmake --install build --prefix /path/to/install   # cardinal-opt
 METHOD=dbg cmake build && cmake --build build -j8 && cmake --install build --prefix /path/to/install   # cardinal-dbg
 ```
-
-Each install only adds files, never removes them, so both binaries (and only their own
-method-suffixed libraries -- no risk of `cardinal-opt` picking up a Debug library or vice versa)
-end up sitting side by side in `/path/to/install/bin`.
 !alert-end!
 
 ## Building Documentation
