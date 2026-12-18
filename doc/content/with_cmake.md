@@ -68,27 +68,16 @@ only job is to resolve and build the dependencies that have their own CMake sub-
 OpenMC, and -- for [!ac](DAGMC) support -- MOAB, Embree, and Double-Down), then hand off to
 Cardinal's existing, unmodified `Makefile` to compile Cardinal itself. Concretely, this changes:
 
-- +The build directory *is* the equivalent of a normal Cardinal checkout.+ Running
-  `cmake -S . -B build` mirrors your whole source tree into `build/` (excluding the dependencies
-  managed below), lays out each dependency exactly where the Makefile already expects it, and then
-  `cmake --build build` invokes `make` there for you. The result looks just like an in-place
-  Makefile build: `build/cardinal-opt`, `build/lib/`, `build/contrib/`, etc, all directly under
-  `build/` -- not nested inside an extra `cardinal/` subdirectory. Because of this, you should treat
-  `build/` as a real (if regeneratable) Cardinal checkout, e.g. `NEKRS_HOME` below points *into*
-  it, and `cardinal-opt` needs to be run from there. Unlike the Makefile build, this directory does
-  not have to be named `build` or live inside your checkout at all --
-  `cmake -S /path/to/cardinal -B /tmp/cardinal_build` works just as well. If you do keep it in-tree
-  under a different name, make sure `.gitignore` actually covers it: resolving dependencies clones
-  real git checkouts (each with their own `.git`) directly into the build tree, and
-  `git status`/`git add` from the checkout root will treat an uncovered build tree as an
-  [embedded git repository](https://git-scm.com/book/en/v2/Git-Tools-Submodules) -- staged, if
-  ever `git add`-ed, as a bare commit-hash pointer rather than its actual files, silently losing
-  track of everything in it.
-- Submodules are resolved at configure time instead of via `./scripts/get-dependencies.sh`/
-  `git submodule update --init`: a submodule already checked out under `contrib/` is mirrored into
-  `build/` on every build, otherwise it's cloned directly into the build tree at the pinned commit
-  from `.gitmodules`. Either way, your own checkout's `contrib/` is never modified, and a bare
-  `git clone` with no submodules initialized builds just fine.
+- +`build/` is the equivalent of a normal Cardinal checkout.+ `cardinal-opt`, `build/lib/`,
+  `build/contrib/`, etc all live directly under `build/`, not the top-level checkout -- treat it
+  as a real (if regeneratable) checkout, e.g. `NEKRS_HOME` below points *into* it, and
+  `cardinal-opt` needs to be run from there. It doesn't have to be named `build` or live inside
+  your checkout at all. If you do keep it in-tree, make sure `.gitignore` covers it: it clones
+  real git checkouts into the build tree, and an uncovered one can get accidentally staged as a
+  bare commit-hash pointer instead of its actual files.
+- Submodules are resolved automatically at configure time instead of via
+  `./scripts/get-dependencies.sh`/`git submodule update --init` -- a bare `git clone` with no
+  submodules initialized builds just fine, and your own checkout's `contrib/` is never modified.
 - PETSc, libMesh, and WASP are built from source as part of `cmake --build build` (see
   [#petsc_libmesh]) instead of requiring a separate `update_and_rebuild_{petsc,libmesh,wasp}.sh`
   step; point at an existing install instead with `-DPETSC_DIR=...` etc (see [#env] below) to skip
@@ -155,11 +144,10 @@ ccmake build
 [Nek5000's own mesh tools](https://nek5000.github.io/NekDoc/tools.html) -- `exo2nek` and
 `gmsh2nek` by default, the two actually used in Cardinal's own tutorials and
 [nek_tools.md](nek_tools.md) -- are also built by default (`cmake --build build`), landing in
-`build/install/bin`. Building these two specifically needs network access, `wget`, and `openssl`
-(each separately fetches a third-party source tarball during its own build). Unlike every other
-dependency here, there's no pinned version to track -- it's always whatever the latest
-[Nek5000](https://github.com/Nek5000/Nek5000) is at the time you first configure/build (delete
-`build/` to pick up a newer one), fetched fresh unless you already have your own checkout at
+`build/install/bin`. Building these two specifically needs network access, `wget`, and `openssl`.
+Unlike every other dependency here, there's no pinned version to track -- it's always whatever
+the latest [Nek5000](https://github.com/Nek5000/Nek5000) is at the time you first configure/build
+(delete `build/` to pick up a newer one), fetched fresh unless you already have your own checkout at
 `contrib/Nek5000` (mirrored in instead, same as any other dependency here). Configure with
 `-DENABLE_NEK5000_TOOLS=OFF` to skip them, or `-DNEK5000_TOOLS_LIST="..."` to build a different
 set instead -- `"core"` (`genmap`, `genbox`, `n2to3`, `reatore2`, `nekmerge`; no network access
@@ -240,11 +228,10 @@ below.
 !alert! warning title=NekRS's bundled HYPRE and CUDA 13
 NekRS builds a GPU-resident variant of its bundled HYPRE (used for the multigrid coarse solve)
 whenever a device backend is enabled, controlled by `ENABLE_HYPRE_GPU` (default `ON`). The
-vendored HYPRE version does not build against CUDA &ge;13.3 (a real upstream incompatibility,
-also present in Cardinal's native Makefile build against the same CUDA version, unrelated to
-this CMake build) -- if you hit this, configure with `-DENABLE_HYPRE_GPU=OFF` instead. HYPRE
-still runs correctly, just on the CPU, while everything else remains GPU-resident; this mirrors
-[the equivalent Frontier (HIP) workaround](hpc.md) already documented for the native build.
+vendored HYPRE version does not build against CUDA &ge;13.3 (a real upstream incompatibility) --
+if you hit this, configure with `-DENABLE_HYPRE_GPU=OFF` instead. HYPRE still runs correctly,
+just on the CPU, while everything else remains GPU-resident; see [hpc.md](hpc.md) for the
+equivalent Frontier (HIP) workaround.
 !alert-end!
 
 #### Build PETSc, libMesh, and WASP
@@ -324,7 +311,7 @@ repository checkout.
 !alert note title=Installing
 `build/` isn't meant to be kept around forever, but by default nothing needed to actually *run*
 Cardinal -- `cardinal-opt` itself, the MOOSE framework/module libraries it links, and
-nekRS/OpenMC/MOAB/Embree/Double-Down/[!ac](DAGMC)/`nuclear_data` -- exists anywhere else.
+nekRS/OpenMC/MOAB/Embree/Double-Down/[!ac](DAGMC) -- exists anywhere else.
 Running:
 
 ```
@@ -337,7 +324,7 @@ copies all of it into `/path/to/install`, rewriting RPATHs so the result no long
 `build/` at all -- safe to run from `/path/to/install/bin/cardinal-opt` even after deleting
 `build/` entirely. Laid out to look like `cardinal-opt`'s own checkout, not a pile of every
 dependency's files merged together: `cardinal-opt`, its own `lib/`, and `share/` sit directly
-under `/path/to/install`, while nekRS/OpenMC/MOAB/Embree/Double-Down/DAGMC/`nuclear_data` --
+under `/path/to/install`, while nekRS/OpenMC/MOAB/Embree/Double-Down/DAGMC --
 which install as one shared tree, matching the native Makefile build's own `CARDINAL_DIR/install`
 -- go into `/path/to/install/install`. Nothing is copied there until you ask for it: like any
 other CMake project, `CMAKE_INSTALL_PREFIX` is left alone during the ordinary build, and changing
