@@ -262,7 +262,7 @@ by another CMake option (an extra `--with-...` PETSc configure flag, say), `PETS
 `update_and_rebuild_*.sh` configure run, e.g.
 `-DPETSC_SCRIPT_ARGS="--with-debugging=0 --download-slepc"`.
 
-!alert tip
+!alert! tip
 Building PETSc/libMesh from source is just as time consuming here as in the Makefile workflow.
 Set `-DMOOSE_BUILD_PARALLELISM=<N>` (defaults to `CMAKE_BUILD_PARALLEL_LEVEL` from the
 environment, else `min(available cores, 16)`) to control how parallel *that* part of the build
