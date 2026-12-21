@@ -1,10 +1,7 @@
-# cmake -P script: build-time safety check that the ambient METHOD env var, if set,
-# still matches what this build was configured for. METHOD is frozen at *configure*
-# time (see CMakeLists.txt) -- `cmake --build`/`make` never re-reads $ENV{METHOD}, so
-# e.g. `METHOD=opt cmake --build build` on a dbg-configured tree silently keeps
-# building dbg. Runs as the first step of the `cardinal` target, under the real
-# invocation's environment (unlike the rest of that target's recipe, which runs under
-# a METHOD=${_cardinal_method} override and so can't see this).
+# Build-time check that the ambient METHOD env var, if set, still matches
+# what this build was configured for -- e.g. `METHOD=opt cmake --build
+# build` on a dbg-configured tree would otherwise silently keep building
+# dbg.
 #
 # Expected -D argument: CARDINAL_METHOD (the METHOD this build was configured for).
 cmake_minimum_required(VERSION 3.21)

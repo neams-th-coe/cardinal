@@ -1,8 +1,7 @@
 # Shared helper, included by both CardinalMirrorSource.cmake and
-# CardinalMirrorSubmodule.cmake, called right after their real --update rsync run
-# to warn about a file edited directly in the build tree (which --update would
-# otherwise leave diverged forever, silently). See doc/content/cmake_details.md
-# ("Detecting edits made directly in the build tree") for the full design rationale.
+# CardinalMirrorSubmodule.cmake, called right after their real --update rsync
+# run to warn about a file edited directly in the build tree (which --update
+# would otherwise leave diverged forever, silently).
 function(cardinal_detect_mirror_divergence SOURCE_DIR DEST_DIR)
   set(_stamp "${DEST_DIR}/.cardinal_mirror_stamp")
 
@@ -14,10 +13,9 @@ function(cardinal_detect_mirror_divergence SOURCE_DIR DEST_DIR)
     return()
   endif()
 
-  # Candidate scan: files touched in DEST_DIR since the last clean
-  # check, pruned using the same exclude list the real mirror used (see
-  # cmake_details.md -- this is a performance prefilter only, not a
-  # correctness requirement).
+  # Candidate scan: files touched in DEST_DIR since the last clean check,
+  # pruned using the same exclude list the real mirror used -- a
+  # performance prefilter only, not a correctness requirement.
   set(_prune_args -name .cardinal_mirror_stamp)
   foreach(_exclude ${ARGN})
     if(NOT _exclude MATCHES "^--exclude=(.+)$")
@@ -99,10 +97,7 @@ function(cardinal_detect_mirror_divergence SOURCE_DIR DEST_DIR)
   endforeach()
 
   if(_diverged)
-    # Don't advance the stamp: leaving it in place means this file keeps
-    # reappearing as a candidate (and the warning keeps reappearing)
-    # until it's actually fixed, rather than firing once and going
-    # silent if missed in a long build log.
+    # Leaves the stamp alone so this fires again next build, not just once.
     list(JOIN _diverged "\n    " _diverged_pretty)
     message(WARNING
       "Cardinal: the following file(s) under '${DEST_DIR}' have been "

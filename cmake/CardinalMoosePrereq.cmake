@@ -9,8 +9,8 @@ include(ExternalProject)
 #   [SCRIPT_ARGS <extra args, CONFIGURE (full run) only>]
 #   [DEPENDS ...])
 #
-# These scripts couple configure+build in one call by default, but ExternalProject
-# tracks them as independent steps with independent staleness. Deliberately split:
+# Splits these scripts' default coupled configure+build into ExternalProject's
+# own independent steps:
 #   - CONFIGURE_COMMAND = the full (non-`--fast`) script: wipes and
 #     reconfigures+rebuilds from scratch, including fetching the dependency's own
 #     MOOSE-nested submodule (petsc/libmesh/wasp) if not already populated.

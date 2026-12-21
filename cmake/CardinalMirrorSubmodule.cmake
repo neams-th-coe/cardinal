@@ -1,20 +1,17 @@
-# cmake -P script used as the DOWNLOAD_COMMAND/UPDATE_COMMAND for the tier-2
-# ("already checked out in-source") path in cardinal_add_submodule_dependency.
+# Mirrors an in-source submodule's working tree into the build tree via
+# rsync (mtime-based, --update), and separately repairs the destination's
+# git metadata so a git command later run from inside the mirrored copy
+# (e.g. MOOSE's update_and_rebuild_*.sh, which runs `git submodule update
+# --init` on its own nested libmesh/petsc/wasp) operates on the mirror, not
+# the original source.
 #
-# Mirrors an in-source submodule's working tree into the build tree via rsync
-# (mtime-based, --update), and separately repairs the destination's git metadata so
-# a git command later run from inside the mirrored copy (e.g. MOOSE's
-# update_and_rebuild_*.sh, which runs `git submodule update --init` on its own
-# nested libmesh/petsc/wasp) operates on the mirror, not the original source.
-#
-# A submodule's .git is a gitlink pointing at the real git directory nested under
-# the superproject's .git/modules/<path>. Copying that file verbatim is unsafe
-# either way: the path it points at doesn't exist in the mirror (mirror_source
-# excludes /.git), and if instead repointed at the original gitdir's absolute path,
-# that gitdir's own core.worktree still points at the original checkout, so git
-# commands would silently operate there instead of the mirror. Fixed by copying the
-# real git directory's contents into <dest>/.git (a real directory, not a gitlink)
-# and stripping any core.worktree override, making the copy self-contained.
+# A submodule's .git is a gitlink pointing at the real git directory nested
+# under the superproject's .git/modules/<path> -- copying that file
+# verbatim is unsafe either way: the path it points at doesn't exist in the
+# mirror, and if repointed at the original gitdir's absolute path, that
+# gitdir's own core.worktree still points at the original checkout. Fixed
+# by copying the real git directory's contents into <dest>/.git (a real
+# directory, not a gitlink) and stripping any core.worktree override.
 #
 # Expected -D arguments: IN_SOURCE_DIR, DEST_DIR.
 cmake_minimum_required(VERSION 3.21)
@@ -25,9 +22,8 @@ endif()
 
 file(MAKE_DIRECTORY "${DEST_DIR}")
 
-# CARDINAL_BYPRODUCT_EXCLUDES (shared with CardinalMirrorSource.cmake --
-# see that file) keeps a prior native, in-place build of this same
-# checkout from getting mirrored on top of a fresh one.
+# CARDINAL_BYPRODUCT_EXCLUDES keeps a prior native, in-place build of this
+# same checkout from getting mirrored on top of a fresh one.
 include(${CMAKE_CURRENT_LIST_DIR}/CardinalByproductExcludes.cmake)
 
 execute_process(
@@ -67,14 +63,14 @@ if(_rc)
   message(FATAL_ERROR "Cardinal: failed to mirror git directory '${_real_gitdir}' into '${DEST_DIR}/.git'")
 endif()
 
-# Strip any core.worktree override -- see the file-level comment above. `--file
-# <path>` targets the config file directly rather than going through git's normal
-# discovery (broken here, since core.worktree still points at the original
-# checkout). `git config --unset` exits 5, not 0, when the key was never set (e.g.
-# IN_SOURCE_DIR wasn't itself a submodule) -- checked explicitly so a genuine
-# transient failure isn't indistinguishable from that harmless case; one retry is
-# cheap insurance, with a warning (not a hard error) if the config still isn't
-# clean afterward.
+# Strips any core.worktree override. `--file <path>` targets the config
+# file directly rather than going through git's normal discovery (broken
+# here, since core.worktree still points at the original checkout). `git
+# config --unset` exits 5, not 0, when the key was never set (e.g.
+# IN_SOURCE_DIR wasn't itself a submodule) -- checked explicitly so a
+# genuine transient failure isn't indistinguishable from that harmless
+# case; one retry is cheap insurance, with a warning (not a hard error) if
+# the config still isn't clean afterward.
 execute_process(
   COMMAND git config --file "${DEST_DIR}/.git/config" --unset core.worktree
   RESULT_VARIABLE _unset_rc)

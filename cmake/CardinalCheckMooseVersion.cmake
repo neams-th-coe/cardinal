@@ -1,24 +1,15 @@
 cmake_minimum_required(VERSION 3.21)
 
-# Checks that the running apptainer container matches what's pinned for the
-# checked-out contrib/moose commit. MOOSE's own native build does this in
-# scripts/premake.py via its Versioner class, but that can't be reused directly:
-# Versioner.get_packages() unconditionally makes a git call requiring the calling
-# app's (Cardinal's) working directory to be a git checkout, which the mirrored
-# build tree deliberately isn't (see mirror_source in CMakeLists.txt) -- so that
-# call, and every check premake.py runs, would always fail.
+# Checks the running container against contrib/moose's own pinned
+# versioner.yaml requirement. Can't reuse MOOSE's own check
+# (scripts/premake.py's Versioner class): it unconditionally runs git
+# against the calling app's working directory, which the mirrored build
+# tree deliberately isn't, so every check it runs would fail here.
 #
-# Reimplemented directly instead: read scripts/versioner.yaml for the package named
-# by MOOSE_APPTAINER_GENERATOR_LIBRARY. Everything premake.py's ApptainerPackage
-# computation reduces to (per versioner.py) is that package's `version:` field, with
-# `_<build_number>` appended if `build_number:` is present -- moose-dev, the only
-# apptainer package Cardinal's build ever runs inside, has never had a build_number,
-# so no hashing or git history walk is needed here.
-#
-# Invoked as a standalone `moose-check-container` custom target (CMakeLists.txt),
-# DEPENDS moose-add -- needs contrib/moose's source to read versioner.yaml, but
-# nothing built. See CardinalCheckContainer.cmake for the unrelated
-# configure-time-vs-build-time drift check, which doesn't need moose at all.
+# Reimplemented directly instead: moose-dev (the only apptainer package
+# Cardinal's build ever runs inside) has never had a build_number, so this
+# only needs versioner.yaml's `version:` field for our package -- no
+# hashing or git history walk.
 if(NOT DEFINED MOOSE_DIR OR MOOSE_DIR STREQUAL "")
   message(FATAL_ERROR "CardinalCheckMooseVersion.cmake: MOOSE_DIR is required")
 endif()
@@ -30,8 +21,7 @@ set(_library "$ENV{MOOSE_APPTAINER_GENERATOR_LIBRARY}")
 set(_current_name "$ENV{MOOSE_APPTAINER_GENERATOR_NAME}")
 set(_current_version "$ENV{MOOSE_APPTAINER_GENERATOR_VERSION}")
 
-# Nothing to check outside an apptainer container built by MOOSE's own
-# generator -- matches premake.py's own `if self.apptainer_env:` guard.
+# No apptainer container, nothing to check (matches premake.py's own guard).
 if(_library STREQUAL "")
   return()
 endif()
@@ -76,9 +66,8 @@ if(_required STREQUAL _current_version)
   return()
 endif()
 
-# Matches premake.py's own ApptainerVersionMismatch message, minus the
-# INL-HPC "loaded module" branch (Cardinal's own docs only ever reference
-# the oras:// URL directly, never a module load, for this container).
+# Matches premake.py's own mismatch message, minus the "loaded module"
+# branch: Cardinal's docs only ever reference the oras:// URL directly.
 set(_name_base "${_library}")
 if(NOT _name_base MATCHES "^moose-")
   set(_name_base "moose-${_name_base}")

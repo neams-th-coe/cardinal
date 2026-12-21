@@ -1,14 +1,12 @@
-# NOT CURRENTLY USED -- cardinal_add_submodule_dependency's tier-3 clone path
-# (CardinalDependency.cmake) now uses ExternalProject's built-in GIT_REPOSITORY/
-# GIT_TAG support instead, matching scripts/get-dependencies.sh's plain
-# `git submodule update --init`. Kept here in case that needs revisiting.
+# NOT CURRENTLY USED -- cardinal_add_submodule_dependency's tier-3 clone
+# path now uses ExternalProject's built-in GIT_REPOSITORY/GIT_TAG support
+# instead. Kept here in case that needs revisiting.
 #
-# This script fetches one exact commit by SHA (`git fetch <url> <sha>`), which some
-# git servers honor even for a commit unreachable from any branch/tag -- unlike a
-# plain `git clone` + `git checkout <sha>`. That only helps while the unreachable
-# commit object still exists upstream, though; it's always at some risk of being
-# garbage-collected. Pinning to a commit reachable from a real branch is the actual
-# fix -- see doc/content/cmake_details.md.
+# Fetches one exact commit by SHA (`git fetch <url> <sha>`), which some git
+# servers honor even for a commit unreachable from any branch/tag -- unlike
+# a plain `git clone` + `git checkout <sha>`. Only helps while that commit
+# object still exists upstream, though; pinning to a commit reachable from a
+# real branch is the actual fix.
 #
 # Expected -D arguments: GIT_REPOSITORY, GIT_TAG, SOURCE_DIR, INIT_SUBMODULES (TRUE/FALSE).
 cmake_minimum_required(VERSION 3.21)
@@ -29,12 +27,11 @@ if(_rc)
 endif()
 
 # A real `origin` remote (not a bare-URL fetch) matters: a submodule's own
-# .gitmodules can use a relative URL (MOOSE's does, e.g. "../../libMesh/libmesh"),
-# resolved relative to the parent repo's origin URL. With no origin configured, git
-# falls back to the local filesystem path instead, silently producing a bogus path
-# (observed directly: "repository '<up-two-dirs>/libMesh/libmesh' does not exist").
-# Fetch from the named remote so relative submodule resolution works like a normal
-# `git clone`.
+# .gitmodules can use a relative URL (MOOSE's does, e.g.
+# "../../libMesh/libmesh"), resolved relative to the parent repo's origin
+# URL. With no origin configured, git falls back to a bogus local
+# filesystem path instead (observed: "repository '<up-two-dirs>/libMesh/
+# libmesh' does not exist").
 execute_process(
   COMMAND git remote add origin "${GIT_REPOSITORY}"
   WORKING_DIRECTORY "${SOURCE_DIR}"

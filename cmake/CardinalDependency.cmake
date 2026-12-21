@@ -1,20 +1,15 @@
 include_guard(GLOBAL)
 include(ExternalProject)
 
-# cardinal_gitmodule_url()/cardinal_gitmodule_commit() (below) read a submodule's
-# pin from the git index, not a tracked file CMake otherwise watches -- so watch the
-# index itself here, forcing a reconfigure (and so picking up a changed pin) after
-# any checkout/merge/pull that moves it.
+# Watches .git/index directly, so a submodule pin change (checkout, merge,
+# pull) forces a reconfigure.
 if(EXISTS ${CMAKE_SOURCE_DIR}/.git/index)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/.git/index)
 endif()
 
 # cardinal_gitmodule_url(<relative submodule path> <out var>)
 #
-# Looks up the URL recorded for a submodule in .gitmodules. Section names in
-# Cardinal's .gitmodules are the submodule path itself (e.g.
-# `[submodule "contrib/nekRS"]`), so the path can be used directly as the
-# config key's subsection.
+# Looks up the submodule's URL from .gitmodules.
 function(cardinal_gitmodule_url path out_var)
   execute_process(
     COMMAND git config -f ${CMAKE_SOURCE_DIR}/.gitmodules --get submodule.${path}.url
@@ -31,13 +26,9 @@ endfunction()
 
 # cardinal_gitmodule_commit(<relative submodule path> <out var>)
 #
-# Looks up the commit pinned in Cardinal's git index (the gitlink entry), so
-# ExternalProject's GIT_TAG stays derived from .gitmodules/the index rather than
-# hand-copied into CMake. Reads the index entry (`git rev-parse :<path>`), not HEAD's
-# -- so `git update-index --cacheinfo 160000,<sha>,<path>` alone (no commit, no
-# submodule checkout) lets a developer try a different pin and have the next build
-# pick it up, via the .git/index watch above. Identical to HEAD whenever nothing's
-# staged for this path.
+# Looks up the commit pinned in the git index, not HEAD, so staging a
+# different pin with `git update-index --cacheinfo` (no real submodule
+# checkout) is picked up via the .git/index watch above.
 function(cardinal_gitmodule_commit path out_var)
   execute_process(
     COMMAND git -C ${CMAKE_SOURCE_DIR} rev-parse :${path}
@@ -54,11 +45,9 @@ endfunction()
 
 # cardinal_submodule_populated(<relative submodule path> <out var> [MARKER_FILE <relative path>])
 #
-# True if the submodule is actually checked out (not an empty/absent placeholder).
-# Keyed off MARKER_FILE existing under that path -- default CMakeLists.txt, the same
-# file each CMake-based dependency's own config/*.mk rule already keys its build off
-# of. MOOSE has no top-level CMakeLists.txt, so callers handling it pass a marker
-# specific to it instead.
+# True if the submodule is actually checked out, not an empty placeholder.
+# Keyed off MARKER_FILE existing under that path (default CMakeLists.txt;
+# MOOSE has none, so callers pass a marker specific to it instead).
 function(cardinal_submodule_populated path out_var)
   set(oneValueArgs MARKER_FILE)
   cmake_parse_arguments(ARG "" "${oneValueArgs}" "" ${ARGN})
@@ -93,10 +82,9 @@ endfunction()
 # Either way, the dependency's own CMake configure/build/install (when not
 # NO_BUILD) happens entirely under the CMake build tree.
 #
-# NO_BUILD/NO_GIT_SUBMODULES implementation note: CMake unquoted-expands an empty
-# string ("") inside a list variable unreliably, so CONFIGURE/BUILD/INSTALL_COMMAND
-# use a real no-op (`${CMAKE_COMMAND} -E true`) instead, and GIT_SUBMODULES "" is
-# written literally at each call site below rather than forwarded through a variable.
+# Empty strings ("") inside a list variable expand unreliably, so NO_BUILD
+# uses a real no-op (-E true) and GIT_SUBMODULES "" is written literally at
+# each call site below, not forwarded through a variable.
 function(cardinal_add_submodule_dependency name)
   set(options NO_BUILD NO_GIT_SUBMODULES)
   set(oneValueArgs SUBMODULE_PATH SOURCE_DIR BINARY_DIR INSTALL_DIR MARKER_FILE)
@@ -109,9 +97,9 @@ function(cardinal_add_submodule_dependency name)
   endif()
   cardinal_submodule_populated(${DEP_SUBMODULE_PATH} _populated ${_marker_args})
 
-  # ExternalProject's own bookkeeping (stamp files, helper scripts -- nothing a user
-  # needs to look at) defaults to <name>-prefix next to the build root. Tuck it
-  # inside CMakeFiles/ instead, alongside CMake's own generated per-target bookkeeping.
+  # Tucks ExternalProject's own bookkeeping (stamp files, helper scripts)
+  # inside CMakeFiles/, alongside CMake's own, instead of <name>-prefix next
+  # to the build root.
   set(_prefix ${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/${name}-prefix)
 
   set(_no_build_args "")
@@ -126,17 +114,15 @@ function(cardinal_add_submodule_dependency name)
     set(_in_source_dir ${CMAKE_SOURCE_DIR}/${DEP_SUBMODULE_PATH})
     message(STATUS "Cardinal: '${DEP_SUBMODULE_PATH}' found checked out in-source; mirroring into the build tree for ${name}")
 
-    # rsync -rlpgo --update, matching mirror_source in CMakeLists.txt (mtime-based
-    # skip-if-unchanged, without -t so the destination gets the real copy time rather
-    # than a possibly-stale source mtime). No --delete: MOOSE's NO_BUILD sources get
-    # compiled in place by Cardinal's Makefile, so a generated file absent from the
-    # pristine submodule (e.g. MooseRevision.h) must not be deleted.
+    # rsync -rlpgo --update (mtime-based skip-if-unchanged, no -t so the
+    # destination gets its own copy time). No --delete: MOOSE's NO_BUILD
+    # source compiles in place, so a generated file like MooseRevision.h
+    # must survive.
     #
-    # Delegated to CardinalMirrorSubmodule.cmake rather than a bare rsync command, so
-    # it can also repair the mirrored copy's own git metadata -- a submodule's .git
-    # is a gitlink pointing outside the build tree, and MOOSE's on-demand
-    # libmesh/petsc/wasp fetch and OpenMC's vendored-submodule fetch both run
-    # `git submodule update --init` from inside the mirrored copy (see that script).
+    # Delegated to CardinalMirrorSubmodule.cmake, not a bare rsync: the
+    # mirrored copy's own git metadata needs repairing too, since MOOSE's
+    # on-demand libmesh/petsc/wasp fetch and OpenMC's vendored-submodule
+    # fetch both run `git submodule update --init` from inside it.
     set(_sync_cmd ${CMAKE_COMMAND}
       -DIN_SOURCE_DIR=${_in_source_dir}
       -DDEST_DIR=${DEP_SOURCE_DIR}
@@ -166,11 +152,9 @@ function(cardinal_add_submodule_dependency name)
     endif()
     message(STATUS "Cardinal: '${DEP_SUBMODULE_PATH}' not present in-source; ${name} will be cloned from ${_url} @ ${_commit} directly into the build tree")
 
-    # ExternalProject's own GIT_REPOSITORY/GIT_TAG, matching
-    # scripts/get-dependencies.sh's plain `git submodule update --init` (no --depth).
-    # GIT_SUBMODULES "" (only with NO_GIT_SUBMODULES) opts out of the default "update
-    # every submodule, recursively" behavior. See CardinalGitFetchBySha.cmake and
-    # cmake_details.md for the custom fetch mechanism this replaces.
+    # Matches scripts/get-dependencies.sh's plain `git submodule update --init`
+    # (no --depth). GIT_SUBMODULES "" (only with NO_GIT_SUBMODULES) opts out
+    # of the default "update every submodule, recursively" behavior.
     set(_git_submodules_args "")
     if(DEP_NO_GIT_SUBMODULES)
       set(_git_submodules_args GIT_SUBMODULES "")

@@ -1,9 +1,7 @@
-# cmake -P script used as mirror_source's actual build-time command (see
-# CMakeLists.txt). Mirrors Cardinal's source tree into the build directory via
-# rsync, excluding submodules, this build's own files, native-Makefile byproducts,
-# and any other CMake build directory next to this one. Recomputed on every
-# invocation rather than fixed at configure time -- see doc/content/cmake_details.md
-# ("mirror_source: what gets copied, and how") for the rationale behind each exclude.
+# Mirrors Cardinal's source tree into the build directory via rsync,
+# excluding submodules, this build's own files, native-Makefile byproducts,
+# and any other CMake build directory next to this one. Recomputed on
+# every invocation rather than fixed at configure time.
 #
 # Expected -D arguments: SOURCE_DIR, DEST_DIR, ENABLE_NEK (ON/OFF).
 cmake_minimum_required(VERSION 3.21)
@@ -29,8 +27,8 @@ if(ENABLE_NEK)
   list(APPEND _excludes --exclude=/test/tests/nek_ci)
 endif()
 
-# Also exclude any other CMake build directory next to this one
-# (including this one, by the time this runs -- see cmake_details.md).
+# Matches any CMake build directory next to this one, including this one
+# by the time this runs.
 file(GLOB _top_level_entries LIST_DIRECTORIES true ${SOURCE_DIR}/*)
 foreach(_entry ${_top_level_entries})
   if(IS_DIRECTORY ${_entry} AND EXISTS ${_entry}/CMakeCache.txt)

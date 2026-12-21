@@ -1,23 +1,15 @@
 cmake_minimum_required(VERSION 3.21)
 
-# Detects a container swapped out from under an already-configured build tree (e.g. a
-# persistent apptainer sandbox rebuilt in place, or reused under a different .sif).
-# Compiler paths and other environment-derived settings (HDF5_ROOT, LIBMESH_DIR,
-# PETSC_DIR, ...) are cached at configure time and won't refresh on a plain
-# reconfigure, so a swapped container can build against a stale mix of paths --
-# often surfacing as a confusing failure deep in a dependency's build rather than a
-# clear container mismatch (see doc/content/cmake_details.md, "Container checks").
-# Separate from CardinalCheckMooseVersion.cmake's version-pin check: that compares
-# contrib/moose's pin against the running container; this compares the running
+# Catches a container swapped out from under an already-configured build
+# tree (e.g. a persistent sandbox rebuilt in place, or a different .sif)
+# before it surfaces as a confusing failure deep in some dependency's
+# build instead of a clear container mismatch.
+#
+# Separate from CardinalCheckMooseVersion.cmake: that compares contrib/
+# moose's pin against the running container; this compares the running
 # container against what this build tree was configured under.
 #
-# MOOSE_APPTAINER_GENERATOR_NAME/_VERSION are set by released MOOSE apptainer images;
-# this check is a silent no-op (empty-vs-empty) outside any container.
-#
-# Invoked as a standalone `cardinal-check-container` custom target (CMakeLists.txt)
-# with no OUTPUT/BYPRODUCTS, so it always reruns -- not just at configure time. Needs
-# nothing else to exist first, so every other target DEPENDS on it directly, making it
-# unconditionally the first thing any build does.
+# A silent no-op (empty-vs-empty) outside any container.
 if(NOT DEFINED CONTAINER_DRIFT_CHECK_FATAL)
   message(FATAL_ERROR "CardinalCheckContainer.cmake: CONTAINER_DRIFT_CHECK_FATAL is required")
 endif()

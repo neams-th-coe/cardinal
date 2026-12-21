@@ -12,30 +12,22 @@
 #               genbox/genmap can be compiled to handle>
 #   [DEPENDS ...])
 #
-# Resolved the same way as a real git submodule (cardinal_add_submodule_dependency)
-# -- mirror an in-source checkout if present, else clone -- but isn't one: there's
-# no commit to pin (latest Nek5000, not a fixed .gitmodules version) and no CMake
-# build to configure, just tools/maketools (a bash script driving per-tool
-# Makefiles). So this reimplements just the two tiers that apply:
-#   - already checked out under LOCAL_PATH: mirrored into the build tree every
-#     build, like a real submodule (CardinalMirrorSubmodule.cmake already handles a
-#     plain, non-submodule .git directory).
+# Resolved like a real git submodule (mirror an in-source checkout if
+# present, else clone), but isn't one: no commit to pin (latest Nek5000),
+# and no CMake build, just tools/maketools (a bash script driving per-tool
+# Makefiles).
+#   - already checked out under LOCAL_PATH: mirrored into the build tree
+#     every build, like a real submodule.
 #   - otherwise: a plain shallow clone of the current default-branch tip.
-#     ExternalProject's native GIT_REPOSITORY/GIT_TAG is fine here (unlike
-#     CardinalGitFetchBySha.cmake, used for pinned submodules that might be
-#     unreachable from any branch) since we always want the current tip.
-#     UPDATE_DISCONNECTED makes it a true one-time clone -- silently re-fetching a
-#     moving "latest" on every build would make the tools' version depend on when
-#     you last built, not a deliberate choice (delete the build tree to pick up a
-#     newer Nek5000, as with every other dependency here).
+#     UPDATE_DISCONNECTED makes it a true one-time clone -- delete the
+#     build tree to pick up a newer Nek5000, as with every other
+#     dependency here.
 #
-# maketools builds in place under SOURCE_DIR/tools (relative paths baked into the
-# script), so BINARY_DIR points there directly instead of a separate build tree.
-# Its own per-tool Makefiles don't properly no-op when unchanged (e.g.
-# tools/genbox/makefile's "genbox" target names a file that's never actually
-# created there -- the recipe writes to $(prefix)/genbox instead -- so it can never
-# be seen as up to date); rather than fight that upstream, BUILD_ALWAYS is accepted
-# as this dependency's normal cost, same as the MOOSE prereq scripts' `--fast` step
+# maketools builds in place under SOURCE_DIR/tools, so BINARY_DIR points
+# there directly. Its own per-tool Makefiles don't properly no-op when
+# unchanged (e.g. tools/genbox/makefile's "genbox" target names a file
+# that's never actually created there, so it can never be seen as up to
+# date); BUILD_ALWAYS is accepted as this dependency's normal cost instead
 # -- these tools relink in well under a second.
 include_guard(GLOBAL)
 include(ExternalProject)
