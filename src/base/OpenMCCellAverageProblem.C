@@ -159,6 +159,13 @@ OpenMCCellAverageProblem::validParams()
       "Whether to check that your model does indeed have identical cell fills, allowing "
       "you to set 'identical_cell_fills' to speed up initialization");
 
+  params.addParam<bool>(
+      "relaxation_on",
+      true,
+      "Whether relaxation should be enabled or not on a given Picard iteration. This boolean "
+      "allows relaxation to be toggled on or off using the MOOSE control system.");
+  params.declareControllable("relaxation_on");
+
   params.addParam<MooseEnum>(
       "relaxation", getRelaxationEnum(), "Type of relaxation to apply to the OpenMC solution");
   params.addRangeCheckedParam<Real>("relaxation_factor",
@@ -196,6 +203,7 @@ OpenMCCellAverageProblem::OpenMCCellAverageProblem(const InputParameters & param
     _output_cell_mapping(getParam<bool>("output_cell_mapping")),
     _initial_condition(
         getParam<MooseEnum>("initial_properties").getEnum<coupling::OpenMCInitialCondition>()),
+    _is_relaxation_enabled_by_controls(getParam<bool>("relaxation_on")),
     _relaxation(getParam<MooseEnum>("relaxation").getEnum<relaxation::RelaxationEnum>()),
     _k_trigger(getParam<MooseEnum>("k_trigger").getEnum<trigger::TallyTriggerTypeEnum>()),
     _export_properties(getParam<bool>("export_properties")),
@@ -249,11 +257,17 @@ OpenMCCellAverageProblem::OpenMCCellAverageProblem(const InputParameters & param
     _need_to_reinit_coupling |= _use_displaced;
   }
 
-  // Look through the list of AddTallyActions to see if we have a CellTally. If so, we need to map
-  // cells.
+  // Look through the list of AddTallyActions to see what tallies we're adding.
+  // If we're adding a CellTally, we need to map cells to elements. If we're
+  // adding a mesh tally (and are using AMR with relaxation), during adaptivity we
+  // need to disable mesh contraction.
   const auto & tally_actions = getMooseApp().actionWarehouse().getActions<AddTallyAction>();
   for (const auto & act : tally_actions)
+  {
     _has_cell_tallies |= act->getMooseObjectType() == "CellTally";
+    _has_mesh_tallies |= act->getMooseObjectType() == "MeshTally";
+    _has_mesh_tallies |= act->getMooseObjectType() == "XDGMeshTally";
+  }
 
   // Repeat the same check for SetUpMGXSActions.
   const auto & mgxs_actions = getMooseApp().actionWarehouse().getActions<SetupMGXSAction>();
@@ -269,31 +283,35 @@ OpenMCCellAverageProblem::OpenMCCellAverageProblem(const InputParameters & param
   if (!_specified_temperature_feedback && !_specified_density_feedback)
     checkUnusedParam(
         params, "initial_properties", "'temperature_blocks' and 'density_blocks' are unused");
+  else if ((_initial_condition == coupling::xml || _initial_condition == coupling::moose) &&
+           !openmc::settings::properties_file.empty())
+    mooseWarning("You have specified 'initial_properties = " +
+                 std::string(getParam<MooseEnum>("initial_properties")) +
+                 "' in addition to loading properties from settings.properties_file (" +
+                 openmc::settings::properties_file + ").\n\nThe initial conditions from " +
+                 std::string(getParam<MooseEnum>("initial_properties")) +
+                 " will be used instead of settings.properties_file.");
 
-  // We need to clear and re-initialize OpenMC problem in the cases of:
-  //   - the [Mesh] is being adaptively refined
-  //   - the [Mesh] is deforming in space
+  // We need to clear and re-initialize OpenMC problem when the [Mesh] is deforming in space
   //
-  // If the [Mesh] is changing, then we certainly know that the mesh tallies
+  // If the [Mesh] is being displaced, then we certainly know that the mesh tallies
   // need to be re-initialized because (a) for file-based mesh tallies, we need
   // to enforce that the mesh is identical to the [Mesh] and (b) for directly
   // tallying on the [Mesh], we need to pass that mesh info into OpenMC. For good
   // measure, we also need to re-initialize cell tallies because it's possible
   // that as the [Mesh] changes, the mapping from OpenMC cells to the [Mesh]
   // also changes, which could open the door to new cell IDs/instances being added
-  // to the cell instance filter. If we need to re-init tallies, then we can't
+  // to the cell instance filter. If the mesh is being displaced, then we can't
   // guarantee that the tallies from iteration to iteration correspond to exactly
-  // the same number of bins or to exactly the same regions of space, so we must
-  // disable relaxation.
-  if ((_use_displaced || _has_adaptivity) && _relaxation != relaxation::none)
+  // the same regions of space, so we must disable relaxation.
+  if (_use_displaced && _relaxation != relaxation::none)
     paramError(
         "relaxation",
-        "When adaptivity is requested or a displaced problem is used, the mapping from the "
-        "OpenMC model to the [Mesh] may vary in time. This means that we have no guarantee that "
-        "the "
-        "number of tally bins (or even the regions of space corresponding to each bin) are fixed. "
+        "When a displaced problem is used, the mapping from the OpenMC model to the [Mesh] may "
+        "vary in time. This means that we have no guarantee that the "
+        "regions of space corresponding to each bin are fixed. "
         "Therefore, it is not possible to apply relaxation to the OpenMC tallies because you might "
-        "end up trying to add vectors of different length (and possibly spatial mapping).");
+        "end up trying to add vectors with different spatial mapping.");
 
   if (_run_mode == openmc::RunMode::FIXED_SOURCE)
     checkUnusedParam(params, "normalize_by_global_tally", "running OpenMC in fixed source mode");
@@ -697,12 +715,43 @@ OpenMCCellAverageProblem::initialSetup()
     if (!_skinner)
       paramError("skinner", "The 'skinner' user object must be of type MoabSkinner!");
 
-    if (_skinner->hasDensitySkinning() != _specified_density_feedback)
-      mooseError(
-          "Detected inconsistent settings for density skinning and 'density_blocks'. If applying "
-          "density feedback with 'density_blocks', then you must apply density skinning in the '",
-          name,
-          "' user object (and vice versa)");
+    for (const auto & [temp_var, blocks] : _temp_vars_to_blocks)
+      if (!_skinner->binsByField(temp_var))
+        mooseWarning("Potentially inconsistent settings for temperature feedback found in the '",
+                     name,
+                     "' skinner. Temperature feedback is applied with variable '",
+                     temp_var,
+                     "' (via 'temperature_blocks'), typically the skinner should bin by that "
+                     "variable. You may wish to add '",
+                     temp_var,
+                     "' to the skinner's 'fields' parameter.");
+
+    for (const auto & [density_var, blocks] : _density_vars_to_blocks)
+      if (!_skinner->binsByField(density_var))
+        mooseWarning("Potentially inconsistent settings for density feedback found in the '",
+                     name,
+                     "' skinner. Density feedback is applied with variable '",
+                     density_var,
+                     "' (via 'density_blocks'), typically the skinner should bin by that "
+                     "variable. You may wish to add '",
+                     density_var,
+                     "' to the skinner's 'fields' parameter.");
+
+    for (const auto & field : _skinner->binnedFieldNames())
+    {
+      const bool has_temp = _temp_vars_to_blocks.count(field);
+      const bool has_density = _density_vars_to_blocks.count(field);
+      if (!has_temp && !has_density)
+        mooseError("Detected inconsistent settings for the '",
+                   name,
+                   "' skinner and this problem's feedback. The skinner bins by field '",
+                   field,
+                   "', but no temperature or density feedback is applied with a variable of "
+                   "that name. Please add feedback for '",
+                   field,
+                   "' (via 'temperature_blocks' or 'density_blocks'), or remove it from the "
+                   "skinner's 'fields' parameter.");
+    }
 
     if (_initial_condition == coupling::hdf5)
       paramError("initial_properties",
@@ -2393,8 +2442,13 @@ OpenMCCellAverageProblem::externalSolve()
   // if using Dufek-Gudowski acceleration and this is not the first iteration, update
   // the number of particles; we put this here so that changing the number of particles
   // doesn't intrude with any other postprocessing routines that happen outside this class's purview
-  if (_relaxation == relaxation::dufek_gudowski && !firstSolve())
-    dufekGudowskiParticleUpdate();
+  if (_relaxation == relaxation::dufek_gudowski)
+  {
+    // Update the particles per batch only if this isn't the first solve and
+    // relaxation is enabled on this iteration.
+    if (!firstSolve() && _is_relaxation_enabled_by_controls)
+      dufekGudowskiParticleUpdate();
+  }
   else
   {
     if (isParamValid("particles"))
@@ -2410,6 +2464,15 @@ OpenMCCellAverageProblem::externalSolve()
   }
 
   OpenMCProblemBase::externalSolve();
+
+  // Only update the number of relaxed fixed point iterations and total number of particles
+  // when relaxation is active. This ensures Robbins-Monro and Dufek-Gudowski sequences progress
+  // as expected when relaxation is enabled -> disabled -> enabled.
+  if (_is_relaxation_enabled_by_controls)
+  {
+    _relaxed_fp_iterations++;
+    _relaxed_total_n_particles += openmc::settings::n_particles;
+  }
 }
 
 std::map<OpenMCCellAverageProblem::cellInfo, Real>
@@ -2664,7 +2727,7 @@ void
 OpenMCCellAverageProblem::dufekGudowskiParticleUpdate()
 {
   int64_t n = (_n_particles_1 + std::sqrt(_n_particles_1 * _n_particles_1 +
-                                          4.0 * _n_particles_1 * _total_n_particles)) /
+                                          4.0 * _n_particles_1 * _relaxed_total_n_particles)) /
               2.0;
   openmc::settings::n_particles = n;
 }
@@ -2722,7 +2785,7 @@ OpenMCCellAverageProblem::syncSolutions(ExternalProblem::Direction direction)
       // results.
       for (unsigned int i = 0; i < _local_tallies.size(); ++i)
       {
-        _local_tallies[i]->relaxAndNormalizeTally();
+        _local_tallies[i]->relaxAndNormalizeTally(_is_relaxation_enabled_by_controls);
 
         for (unsigned int score = 0; score < _local_tallies[i]->getScores().size(); ++score)
         {
@@ -2750,8 +2813,19 @@ OpenMCCellAverageProblem::syncSolutions(ExternalProblem::Direction direction)
   _aux->system().update();
 }
 
+// Mesh contraction (deletion of subactive elements that were coarsened) is disabled
+// when running adaptive mesh tallies with relaxation. This is necessary
+// as the relaxation approach implemented for adaptive mesh tallies uses restriction
+// and projection operators, which need the more refined elements to stay around
+// to determine the mapping from previous tally bins to current tally bins.
+bool
+OpenMCCellAverageProblem::allowMeshContractionAfterMeshChanged() const
+{
+  return !(_has_mesh_tallies && _relaxation != relaxation::none && _has_adaptivity);
+}
+
 void
-OpenMCCellAverageProblem::reinitCouplingAndApplyFeedback()
+OpenMCCellAverageProblem::reinitCouplingAndApplyFeedback(bool apply_feedback)
 {
 #ifdef ENABLE_DAGMC
   if (_skinner)
@@ -2816,9 +2890,12 @@ OpenMCCellAverageProblem::reinitCouplingAndApplyFeedback()
   // Because we require at least one of fluid_blocks and solid_blocks, we are guaranteed
   // to be setting the temperature of all of the cells in cell_to_elem - only for the density
   // transfer do we need to filter for the fluid cells
-  sendTemperatureToOpenMC();
+  if (apply_feedback)
+  {
+    sendTemperatureToOpenMC();
 
-  sendDensityToOpenMC();
+    sendDensityToOpenMC();
+  }
 
   if (_export_properties)
     openmc_properties_export("properties.h5");
@@ -2841,13 +2918,13 @@ OpenMCCellAverageProblem::reinitCouplingAndApplyFeedback()
 }
 
 void
-OpenMCCellAverageProblem::critSearchStep()
+OpenMCCellAverageProblem::critSearchStep(bool apply_feedback)
 {
   _aux->serializeSolution();
 
   // Reinitialize the OpenMC coupling prior to the execution of
   // a criticality search step.
-  reinitCouplingAndApplyFeedback();
+  reinitCouplingAndApplyFeedback(apply_feedback);
 
   _aux->solution().close();
   _aux->system().update();

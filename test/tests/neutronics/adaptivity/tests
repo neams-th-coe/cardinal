@@ -27,15 +27,6 @@
                    " mesh block."
     capabilities = 'openmc'
   []
-  [adaptive_relaxation]
-    type = RunException
-    input = cell.i
-    cli_args = "Problem/relaxation='constant'"
-    expect_err = "When adaptivity is requested or a displaced problem is used, the mapping from the "
-                 "OpenMC model to the \[Mesh\] may vary in time."
-    requirement = "The system shall error if adaptivity is active and a relaxation scheme is requested."
-    capabilities = 'openmc'
-  []
 []
 
 [Tests]
@@ -58,5 +49,21 @@
                   "unchanged by adaptivity. This test relies on noise in the solution; if OpenMC runs more than once"
                   "per Picard iteration the PRNG seed changes and so the tally results will be different."
     capabilities = 'openmc'
+  []
+[]
+
+[Tests]
+  issues = '#1308'
+  design = 'XDGMeshTally.md'
+
+  [xdg_amr_unsupported]
+    type = RunException
+    input = mesh.i
+    cli_args = "Problem/Tallies/Mesh/type=XDGMeshTally"
+    mesh_mode = 'replicated'
+    expect_err = "XDG mesh tallies do not support adaptive mesh refinement at present!"
+    requirement = "The system shall error if the user attempts to use AMR with XDG mesh tallies. "
+                  "This error message may be removed once XDG supports AMR"
+    capabilities = 'xdg'
   []
 []

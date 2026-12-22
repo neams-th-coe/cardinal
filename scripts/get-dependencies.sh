@@ -5,13 +5,14 @@ set -ex
 
 git submodule update --init --progress contrib/moose
 git submodule update --init --progress contrib/nekRS
-git submodule update --init --recursive --progress contrib/openmc
+git submodule update --init --progress contrib/openmc
 git submodule update --init --progress contrib/nuclear_data
 git submodule update --init --progress contrib/DAGMC
 git submodule update --init --progress contrib/moab
 git submodule update --init --progress test/tests/nek_ci
 git submodule update --init --progress contrib/double-down
 git submodule update --init --progress contrib/embree
+git submodule update --init --recursive --progress contrib/xdg
 
 set +ex
 

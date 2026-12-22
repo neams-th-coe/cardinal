@@ -14,6 +14,7 @@
 # * DOUBLEDOWN_DIR   : Top-level Double-Down dir (default: $(CONTRIB_DIR)/double-down)
 # * MOAB_DIR         : Top-level Moab dir (default: $(CONTRIB_DIR)/moab)
 # * GRIFFIN_DIR      : Top-level Griffin dir (default: $(CONTRIB_DIR)/griffin)
+# * TMAP8_DIR        : Top-level TMAP8 dir (default: $(CONTRIB_DIR)/tmap8)
 # * BISON_DIR        : Top-level Bison dir (default: $(CONTRIB_DIR)/bison)
 # * SAM_DIR          : Top-level SAM dir (default: $(CONTRIB_DIR)/SAM)
 # * SOCKEYE_DIR      : Top-level Sockeye dir (default: $(CONTRIB_DIR)/sockeye)
@@ -49,6 +50,9 @@ ENABLE_DAGMC        ?= no
 # Whether we want to use the double-precision interface to Embree for DAGMC
 # ray tracing instead of MOAB.
 ENABLE_DOUBLE_DOWN  ?= off
+
+# If we want to build with XDG support or not.
+ENABLE_XDG          ?= off
 
 # What GPU backends to enable for Nek (if any)
 OCCA_CUDA_ENABLED=0
@@ -115,10 +119,10 @@ SUBCHANNEL          := yes
 THERMAL_HYDRAULICS  := yes
 
 # Configure the optional dependencies (NekRS, OpenMC, submodules, etc.)
-include config/check_deps.mk
+include $(CARDINAL_DIR)/config/check_deps.mk
 
 # Report what MOOSE modules are being used
-include config/check_modules.mk
+include $(CARDINAL_DIR)/config/check_modules.mk
 
 # BUILD_TYPE will be passed to CMake via CMAKE_BUILD_TYPE
 ifeq ($(METHOD),dbg)
@@ -134,8 +138,12 @@ else
     USE_OPENMC_VENDORED_LIBS := OFF
 endif
 
+XDG_BUILDDIR := $(CARDINAL_DIR)/build/xdg
+XDG_INSTALL_DIR := $(CONTRIB_INSTALL_DIR)
+
 DAGMC_BUILDDIR := $(CARDINAL_DIR)/build/DAGMC
 DAGMC_INSTALL_DIR := $(CONTRIB_INSTALL_DIR)
+DAGMC_INCLUDES := -I$(DAGMC_INSTALL_DIR)/include/dagmc
 
 DOUBLEDOWN_BUILDDIR := $(CARDINAL_DIR)/build/double-down
 DOUBLEDOWN_INSTALL_DIR := $(CONTRIB_INSTALL_DIR)
@@ -253,7 +261,7 @@ include $(MOOSE_DIR)/modules/modules.mk
 # Third-Party Dependencies
 # ======================================================================================
 
-include config/add_flags.mk
+include $(CARDINAL_DIR)/config/add_flags.mk
 
 # ======================================================================================
 # External apps
@@ -264,8 +272,8 @@ export CXX := $(libmesh_CXX)
 export CC  := $(libmesh_CC)
 export FC  := $(libmesh_F90)
 export FFLAGS := $(libmesh_FFLAGS)
-export CFLAGS := $(libmesh_CFLAGS)
-export CXXFLAGS := $(libmesh_CXXFLAGS)
+export CFLAGS := $(filter-out -DCOVERAGE_ENABLED -fprofile-arcs -ftest-coverage,$(libmesh_CFLAGS))
+export CXXFLAGS := $(filter-out -DCOVERAGE_ENABLED -fprofile-arcs -ftest-coverage,$(libmesh_CXXFLAGS))
 export CPPFLAGS := $(libmesh_CPPFLAGS)
 export LDFLAGS := $(libmesh_LDFLAGS)
 export LIBS := $(libmesh_LIBS)
@@ -274,17 +282,46 @@ export CARDINAL_DIR
 
 APPLICATION_DIR    := $(CARDINAL_DIR)
 APPLICATION_NAME   := cardinal
+
+# Skipped when included from unit/Makefile (which sets CARDINAL_UNIT_INCLUDE
+# before including this file): that file wants this same "cardinal"
+# app.mk inclusion below too (for cardinal's own library, which
+# cardinal-unit links against), just without actually building cardinal's
+# own executable -- app.mk decides that from BUILD_EXEC alone (unset here
+# means "library only"), so only these four variables need guarding, not
+# APPLICATION_NAME or the include itself. Not a recursive $(MAKE), so none
+# of app.mk's own STACK-based save/restore or any cross-process concern
+# applies here.
+ifndef CARDINAL_UNIT_INCLUDE
 BUILD_EXEC         := yes
 GEN_REVISION       := yes
 DEP_APPS           := $(shell $(FRAMEWORK_DIR)/scripts/find_dep_apps.py $(APPLICATION_NAME))
 INSTALLABLE_DIRS   := test/tests->tests tutorials
+endif
+
+ifeq ($(ENABLE_XDG), yes)
+	ENABLE_XDG := ON
+	include        $(CARDINAL_DIR)/config/embree.mk
+	include        $(CARDINAL_DIR)/config/xdg.mk
+else
+
+ENABLE_XDG := OFF
+
+build_xdg:
+	$(info Skipping XDG build because ENABLE_XDG is not set to 'yes')
+
+endif
 
 ifeq ($(ENABLE_DAGMC), yes)
   ENABLE_DAGMC     := ON
   include          $(CARDINAL_DIR)/config/moab.mk
 	ifeq ($(ENABLE_DOUBLE_DOWN), yes)
 		ENABLE_DOUBLE_DOWN := ON
-		include        $(CARDINAL_DIR)/config/embree.mk
+
+		ifneq ($(ENABLE_XDG), ON)
+			include        $(CARDINAL_DIR)/config/embree.mk
+		endif
+
 		include        $(CARDINAL_DIR)/config/double_down.mk
 	else
 		ENABLE_DOUBLE_DOWN := OFF
@@ -292,26 +329,30 @@ ifeq ($(ENABLE_DAGMC), yes)
   include          $(CARDINAL_DIR)/config/dagmc.mk
 else
 
-build_dagmc:
-	$(info Skipping DagMC build because ENABLE_DAGMC is not set to 'yes')
+  build_dagmc:
+  	$(info Skipping DagMC build because ENABLE_DAGMC is not set to 'yes')
 
-build_doubledown:
-	$(info Skipping Double-Down build because ENABLE_DAGMC is not set to 'yes')
+  build_doubledown:
+  	$(info Skipping Double-Down build because ENABLE_DAGMC is not set to 'yes')
 
-build_embree:
-	$(info Skipping Embree build because ENABLE_DAGMC is not set to 'yes')
+  ifneq ($(ENABLE_XDG), ON)
+    build_embree:
+    	$(info Skipping Embree build because ENABLE_DOUBLE_DOWN or ENABLE_XDG are not set to 'yes')
+  endif
 
-build_moab:
-	$(info Skipping MOAB build because ENABLE_DAGMC is not set to 'yes')
+  build_moab:
+  	$(info Skipping MOAB build because ENABLE_DAGMC is not set to 'yes')
 
 endif
 
 ifeq ($(ENABLE_DOUBLE_DOWN), OFF)
-build_doubledown: build_moab
-	$(info Skipping Double-Down build because ENABLE_DOUBLE_DOWN is not set to 'yes')
+  build_doubledown: build_moab
+  	$(info Skipping Double-Down build because ENABLE_DOUBLE_DOWN is not set to 'yes')
 
-build_embree:
-	$(info Skipping Embree build because ENABLE_DOUBLE_DOWN is not set to 'yes')
+  ifneq ($(ENABLE_XDG), ON)
+    build_embree:
+    	$(info Skipping Embree build because ENABLE_DOUBLE_DOWN or ENABLE_XDG are not set to 'yes')
+	endif
 endif
 
 # autoconf-archive puts some arguments (e.g. -std=c++17) into the compiler
@@ -335,6 +376,7 @@ endif
 
 ifeq ($(ENABLE_OPENMC), yes)
   include            $(CARDINAL_DIR)/config/openmc.mk
+	ENABLE_OPENMC := ON
 else
 
 build_openmc:
@@ -354,12 +396,21 @@ ifeq ($(ENABLE_NEK), yes)
   ADDITIONAL_LIBS += -L$(NEKRS_LIBDIR) -lnekrs -locca $(CC_LINKER_SLFLAG)$(NEKRS_LIBDIR)
 endif
 
-ifeq ($(ENABLE_OPENMC), yes)
+ifeq ($(ENABLE_OPENMC), ON)
   ADDITIONAL_LIBS += -L$(OPENMC_LIBDIR) -lopenmc -lhdf5_hl
+
+	ifeq ($(ENABLE_XDG), ON)
+		ADDITIONAL_LIBS += -lembree4 -lxdg
+	endif
+
   ifeq ($(ENABLE_DAGMC), ON)
     ADDITIONAL_LIBS += -ldagmc -lMOAB
 		ifeq ($(ENABLE_DOUBLE_DOWN), ON)
-			ADDITIONAL_LIBS += -lembree4 -ldd
+			ADDITIONAL_LIBS += -ldd
+
+			ifneq ($(ENABLE_XDG), ON)
+				ADDITIONAL_LIBS += -lembree4
+			endif
 		endif
   endif
   ADDITIONAL_LIBS += $(CC_LINKER_SLFLAG)$(OPENMC_LIBDIR)
@@ -375,9 +426,16 @@ endif
 include            $(FRAMEWORK_DIR)/app.mk
 
 # app_objects are defined in moose.mk and built according to the rules in build.mk
-# We need to build these first so we get include dirs
-$(app_objects): build_nekrs build_moab build_embree build_doubledown build_dagmc build_openmc
-$(test_objects): build_nekrs build_moab build_embree build_doubledown build_dagmc build_openmc
+# We need to build these first so we get include dirs. Order-only (the '|'): these
+# are .PHONY guard targets with no file of their own, so as normal prerequisites they
+# would make every app/test object perpetually "out of date" (a .PHONY prerequisite
+# is never considered up to date), forcing a full rebuild on every invocation of make
+# regardless of whether anything actually changed. Order-only prerequisites still
+# guarantee these run first, without that side effect; genuine staleness from an
+# actual header/library change is already tracked separately, per file, via the
+# compiler-generated .d dependency files included above.
+$(app_objects): | build_nekrs build_moab build_embree build_doubledown build_dagmc build_xdg build_openmc
+$(test_objects): | build_nekrs build_moab build_embree build_doubledown build_dagmc build_xdg build_openmc
 
 CARDINAL_EXTERNAL_FLAGS := \
 	-L$(CARDINAL_DIR)/lib \
@@ -389,12 +447,20 @@ ifeq ($(ENABLE_NEK), yes)
   CARDINAL_EXTERNAL_FLAGS += -L$(NEKRS_LIBDIR) -lnekrs $(CC_LINKER_SLFLAG)$(NEKRS_LIBDIR)
 endif
 
-ifeq ($(ENABLE_OPENMC), yes)
+ifeq ($(ENABLE_OPENMC), ON)
   CARDINAL_EXTERNAL_FLAGS += -L$(OPENMC_LIBDIR) -L$(HDF5_LIBDIR) -lopenmc
+
+	ifeq ($(ENABLE_XDG), ON)
+		CARDINAL_EXTERNAL_FLAGS += -lembree4 -lxdg
+	endif
+
   ifeq ($(ENABLE_DAGMC), ON)
     CARDINAL_EXTERNAL_FLAGS += -ldagmc -lMOAB
 		ifeq ($(ENABLE_DOUBLE_DOWN), ON)
-			CARDINAL_EXTERNAL_FLAGS += -lembree4 -ldd
+			CARDINAL_EXTERNAL_FLAGS += -ldd
+			ifneq ($(ENABLE_XDG), ON)
+			  CARDINAL_EXTERNAL_FLAGS += -lembree4
+		  endif
 		endif
   endif
   CARDINAL_EXTERNAL_FLAGS += $(CC_LINKER_SLFLAG)$(OPENMC_LIBDIR) \

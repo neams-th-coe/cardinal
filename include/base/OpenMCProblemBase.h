@@ -18,8 +18,6 @@
 
 #pragma once
 
-#define LIBMESH
-
 #include "CardinalProblem.h"
 #include "PostprocessorInterface.h"
 #include "CardinalEnums.h"
@@ -428,8 +426,12 @@ public:
   const openmc::Tally & getMGBetaTally();
 
 protected:
-  /// A virtual function to allow for execution prior to each step in a criticality search.
-  virtual void critSearchStep() = 0;
+  /**
+   * A virtual function to allow for execution prior to each guess in a criticality search.
+   * @param[in] apply_feedback whether or not to send temperatures/densities
+   *  to OpenMC before it runs transport to evaluate each guess.
+   */
+  virtual void critSearchStep(bool apply_feedback) = 0;
 
   /// Find all userobjects which are changing OpenMC data structures
   void getOpenMCUserObjects();
@@ -483,6 +485,23 @@ protected:
     return openmc::settings::path_output + "initial_source_" +
            std::to_string(_fixed_point_iteration) + ".h5";
   }
+
+  /**
+   * Return path to write current timestep's statepoint to in transient solves.
+   * @return statepoint path
+   */
+  const std::string transientStatepointPath();
+
+  /**
+   * Formats `path_output` so that it is ready to be passed to
+   * openmc::settings::path_output
+   * @param[in] path_output unformatted path
+   * @return formatted absolute path
+   */
+  const std::string formattedOutputPath(const std::string & output_path);
+
+  /// Create the directory to hold the statepoint output
+  void createOutputDirectory();
 
   /// Whether to print diagnostic information about model setup and the transfers
   const bool & _verbose;
@@ -605,6 +624,12 @@ protected:
 
   /// Directory in which OpenMC settings xml files are located
   const std::string & _xml_directory;
+
+  /// Prefix to name of directory to which statepoint file is written
+  const std::string & _statepoint_prefix;
+
+  /// Parameter determines whether statepoints from all timesteps should be saved in separtate directories to avoid them being overwritten
+  bool _keep_transient_statepoint;
 
   /// Conversion unit to transfer between kg/m3 and g/cm3
   static constexpr Real _density_conversion_factor{0.001};

@@ -19,6 +19,7 @@
 #ifdef ENABLE_NEK_COUPLING
 
 #include "NekVolumetricSource.h"
+#include "NekRSProblem.h"
 
 registerMooseObject("CardinalApp", NekVolumetricSource);
 
@@ -43,6 +44,13 @@ NekVolumetricSource::NekVolumetricSource(const InputParameters & parameters)
   : ConservativeFieldTransfer(parameters),
     _initial_source_integral(getParam<Real>("initial_source_integral"))
 {
+  if (_transfer_mesh.contains("stl") && _direction == "to_nek")
+    paramError(
+        "mesh",
+        "Transferring boundary data from an STL file to a NekRS volumetric source is not "
+        "supported; for immersed boundary coupling, you instead want to create a volumetric kernel "
+        "in NekRS that will utilize the Lagrangian boundary data to construct a volume source.");
+
   if (_direction == "to_nek")
   {
     // TODO: this will need to be generalized if the same transfer is used for fluxes of varying
@@ -71,19 +79,16 @@ NekVolumetricSource::NekVolumetricSource(const InputParameters & parameters)
   // equations. NOTE: This check is imperfect, because even if there is a source kernel,
   // we cannot tell _which_ passive scalar equation that it is applied to (we have
   // source kernels for the RANS passive scalar equations, for instance).
+  nekrs::checkFieldValidity(field::temperature);
+
   if (nekrs::hasTemperatureSolve() && !nekrs::hasHeatSourceKernel())
     mooseWarning(
-        "In order to use the volumetric heat source sent to NekRS, you must have an OCCA source "
-        "kernel in the passive scalar equations! The heat source will currently be unused.");
-
-  if (!nekrs::hasTemperatureVariable())
-    mooseError("In order to send a volumetric heat source to NekRS, your case files must have a "
-               "[TEMPERATURE] block. Note that you can set 'solver = none' in '" +
-               _nek_problem.casename() + ".par' if you don't want to solve for temperature.");
+        "In order to use the volumetric source sent to NekRS, you must have an OCCA source "
+        "kernel in the passive scalar equations! The source will currently be unused.");
 
   if (!nekrs::hasTemperatureSolve())
     mooseWarning("By setting 'solver = none' for temperature in '" + _nek_problem.casename() +
-                 ".par', NekRS will not solve for temperature. The volumetric heat source sent by "
+                 ".par', NekRS will not solve for temperature. The volumetric source sent by "
                  "this object will be unused.");
 
   addExternalPostprocessor(_postprocessor_name, _initial_source_integral);
@@ -125,15 +130,8 @@ NekVolumetricSource::sendDataToNek()
 
   auto d = nekrs::nondimensionalDivisor(field::heat_source);
   auto a = nekrs::nondimensionalAdditive(field::heat_source);
-  for (unsigned int e = 0; e < _nek_mesh->numVolumeElems(); e++)
-  {
-    // We can only write into the nekRS scratch space if that face is "owned" by the current process
-    if (nekrs::commRank() != _nek_mesh->volumeCoupling().processor_id(e))
-      continue;
 
-    _nek_problem.mapVolumeDataToNekVolume(e, _variable_number[_variable], d, a, &_v_elem);
-    _nek_problem.writeVolumeSolution(_usrwrk_slot[0] * nekrs::fieldOffset(), e, _v_elem);
-  }
+  sendVolumetricDataToNek(_variable_number[_variable], d, a);
 
   // Because the NekRSMesh may be quite different from that used in the app solving for
   // the heat source, we will need to normalize the total source on the nekRS side by the
@@ -150,7 +148,7 @@ NekVolumetricSource::sendDataToNek()
   double normalized_nek_source = 0.0;
   bool successful_normalization;
 
-  _console << "[volume]: Normalizing total NekRS heat source of "
+  _console << "[volume]: Normalizing total NekRS source of "
            << Moose::stringify(nek_source * nek_source_print_mult)
            << " to the conserved MOOSE value of " + Moose::stringify(moose_source) << std::endl;
 

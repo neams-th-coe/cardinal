@@ -1,4 +1,4 @@
-$(OPENMC_BUILDDIR)/Makefile: build_dagmc | $(OPENMC_DIR)/CMakeLists.txt
+$(OPENMC_BUILDDIR)/Makefile: build_dagmc build_xdg | $(OPENMC_DIR)/CMakeLists.txt
 	mkdir -p $(OPENMC_BUILDDIR)
 	cd $(OPENMC_BUILDDIR) && \
 	cmake -L \
@@ -6,8 +6,9 @@ $(OPENMC_BUILDDIR)/Makefile: build_dagmc | $(OPENMC_DIR)/CMakeLists.txt
 	-DOPENMC_USE_LIBMESH=ON \
 	-DOPENMC_USE_MPI=ON \
 	-DOPENMC_USE_DAGMC=$(ENABLE_DAGMC) \
-	-DOPENMC_FORCE_VENDORED_LIBS=$(USE_OPENMC_VENDORED_LIBS) \
-	-DDAGMC_DIR=$(DAGMC_DIR) \
+	-DOPENMC_USE_XDG=$(ENABLE_XDG) \
+	-DDAGMC_DIR=$(DAGMC_INSTALL_DIR) \
+	-DXDG_DIR=$(XDG_INSTALL_DIR) \
 	-DCMAKE_C_COMPILER="$(LIBMESH_CC_LIST)" \
 	-DCMAKE_CXX_COMPILER="$(LIBMESH_CXX_LIST)" \
 	-DCMAKE_Fortran_COMPILER="$(LIBMESH_F90_LIST)" \
@@ -17,13 +18,17 @@ $(OPENMC_BUILDDIR)/Makefile: build_dagmc | $(OPENMC_DIR)/CMakeLists.txt
 	-DCMAKE_CXX_STANDARD=17 \
 	-DCMAKE_CXX_FLAGS="-Wno-error=reorder" \
 	-DCMAKE_INSTALL_MESSAGE=LAZY \
+	-DOPENMC_BUILD_TESTS=off \
+	-DOPENMC_FORCE_FETCHCONTENT=on \
+	$(FMT_DEFS) \
+	$(PUGI_DEFS) \
 	$(OPENMC_DIR)
 
 build_openmc: | $(OPENMC_BUILDDIR)/Makefile
-	make VERBOSE=1 -C $(OPENMC_BUILDDIR) install
+	$(MAKE) VERBOSE=1 -C $(OPENMC_BUILDDIR) install
 
 cleanall_openmc: | $(OPENMC_BUILDDIR)/Makefile
-	make -C $(OPENMC_BUILDDIR) uninstall clean
+	$(MAKE) -C $(OPENMC_BUILDDIR) uninstall clean
 
 clobber_openmc:
 	rm -rf $(OPENMC_LIB) $(OPENMC_BUILDDIR) $(OPENMC_INSTALL_DIR)

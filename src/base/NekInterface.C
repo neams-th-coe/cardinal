@@ -78,6 +78,24 @@ setStartTime(const double & start)
   platform->options.setArgs("START TIME", to_string_f(start));
 }
 
+field::NekWriteEnum
+fluxToWriteField(const unsigned int scalar_id)
+{
+  if (scalar_id == 0)
+  {
+    enforceScalarZeroIsTemperature();
+    return field::heat_flux;
+  }
+  if (scalar_id == 1)
+    return field::scalar01_flux;
+  if (scalar_id == 2)
+    return field::scalar02_flux;
+  if (scalar_id == 3)
+    return field::scalar03_flux;
+
+  mooseError("Unhandled scalar index in fluxToWriteField!");
+}
+
 void
 write_usrwrk_field_file(const int & usrWriterSize,
                         const int & usrWriterIndex,
@@ -251,8 +269,17 @@ hasTemperatureSolve()
 }
 
 bool
+hasScalarSolve(const unsigned int scalar_id)
+{
+  return Nscalar() ? nrs->scalar->compute[scalar_id] : false;
+}
+
+bool
 hasScalarVariable(int scalarId)
 {
+  if (!nrs->Nscalar)
+    return false;
+
   if (hasTemperatureVariable())
     return scalarId < nrs->Nscalar;
   else
@@ -337,6 +364,318 @@ commSize()
   return platform->comm.mpiCommSize();
 }
 
+field::NekFieldEnum
+convertToFieldEnum(const std::string & name)
+{
+  auto lowercase = name;
+  std::transform(lowercase.begin(), lowercase.end(), lowercase.begin(), ::tolower);
+  if (lowercase == "velocity_x")
+    return field::velocity_x;
+  if (lowercase == "velocity_y")
+    return field::velocity_y;
+  if (lowercase == "velocity_z")
+    return field::velocity_z;
+  if (lowercase == "velocity")
+    return field::velocity;
+  if (lowercase == "velocity_component")
+    return field::velocity_component;
+  if (lowercase == "velocity_x_squared")
+    return field::velocity_x_squared;
+  if (lowercase == "velocity_y_squared")
+    return field::velocity_y_squared;
+  if (lowercase == "velocity_z_squared")
+    return field::velocity_z_squared;
+  if (lowercase == "temperature")
+    return field::temperature;
+  if (lowercase == "pressure")
+    return field::pressure;
+  if (lowercase == "scalar01")
+    return field::scalar01;
+  if (lowercase == "scalar02")
+    return field::scalar02;
+  if (lowercase == "scalar03")
+    return field::scalar03;
+  if (lowercase == "unity")
+    return field::unity;
+  if (lowercase == "usrwrk00")
+    return field::usrwrk00;
+  if (lowercase == "usrwrk01")
+    return field::usrwrk01;
+  if (lowercase == "usrwrk02")
+    return field::usrwrk02;
+  if (lowercase == "zero")
+    return field::zero;
+
+  mooseError("Unhandled NekFieldEnum in NekFieldVariable!");
+  return field::zero;
+}
+
+std::vector<dfloat>
+interpolateDiffusiveFluxToPoints(pointInterpolation_t & interp,
+                                 const std::vector<Point> & stl_normals,
+                                 int n,
+                                 unsigned int scalar_id)
+{
+  auto scalar_name = scalarName(scalar_id);
+  auto mesh = nrs->scalar->mesh(scalar_name);
+  auto fieldOffsetSum = mesh->dim * nrs->fieldOffset;
+  int n_values = n * mesh->dim;
+
+  // the interpolator has been initialized with the corners of the STL triangles; so,
+  // we compute grad(T) at all of the Eulerian points, and then interpolate that to
+  // the Lagrangian points
+
+  auto o_S = nrs->scalar->o_solution(scalar_name);
+  auto o_gradS = opSEM::strongGrad(mesh, nrs->scalar->fieldOffset(), o_S);
+
+  // interpolate grad(T) on Eulerian points to Lagrangian points
+  occa::memory o_interpolated;
+  o_interpolated = platform->device.malloc<dfloat>(n_values);
+  interp.eval(mesh->dim, nekrs::scalarFieldOffset(), o_gradS, n, o_interpolated);
+
+  // the interpolation happens on device, so we need to copy it back to the host
+  std::vector<dfloat> all_interpolated_values(n_values);
+  o_interpolated.copyTo(all_interpolated_values.data(), n_values);
+
+  double k = scalarDiffusionCoeff(scalar_id);
+  std::vector<dfloat> interpolated(n);
+  auto field = fluxToWriteField(scalar_id);
+  for (unsigned int i = 0; i < n; ++i)
+  {
+    // vertices are grouped in 3's to map to each element
+    unsigned int stl_elem_idx = i / 3;
+
+    auto normal = stl_normals[stl_elem_idx];
+
+    // compute grad(T) * hat(n) at each point
+    auto grad_T_cdot_n = all_interpolated_values[i] * normal(0) +
+                         all_interpolated_values[i + 1 * n] * normal(1) +
+                         all_interpolated_values[i + 2 * n] * normal(2);
+    interpolated[i] = -k * grad_T_cdot_n;
+
+    // dimensionalize the solution if needed
+    interpolated[i] = interpolated[i] * nekrs::nondimensionalDivisor(field) +
+                      nekrs::nondimensionalAdditive(field);
+  }
+
+  o_interpolated.free();
+
+  return interpolated;
+}
+
+std::vector<dfloat>
+interpolateToPoints(pointInterpolation_t & interp,
+                    field::NekFieldEnum field,
+                    int n,
+                    const Point & component)
+{
+  occa::memory o_interpolated;
+  int n_values = n;
+
+  switch (field)
+  {
+    case field::velocity_component:
+    case field::velocity_x:
+    case field::velocity_y:
+    case field::velocity_z:
+    case field::velocity:
+    case field::velocity_x_squared:
+    case field::velocity_y_squared:
+    case field::velocity_z_squared:
+      n_values = n * 3;
+      o_interpolated = platform->device.malloc<dfloat>(n_values);
+      interp.eval(3, nrs->fluid->fieldOffset, nrs->scalar->o_U, n, o_interpolated);
+      break;
+    case field::pressure:
+      o_interpolated = platform->device.malloc<dfloat>(n_values);
+      interp.eval(1, nrs->fieldOffset, nrs->fluid->o_P, n, o_interpolated);
+      break;
+    case field::temperature:
+    case field::scalar01:
+    case field::scalar02:
+    case field::scalar03:
+      n_values = n * nrs->Nscalar;
+      o_interpolated = platform->device.malloc<dfloat>(n_values);
+      interp.eval(nrs->Nscalar, nekrs::scalarFieldOffset(), nrs->scalar->o_S, n, o_interpolated);
+      break;
+    case field::unity:
+      o_interpolated = platform->device.malloc<dfloat>(n_values);
+      // we don't actually use o_interpolated's data, for this trivial case
+      break;
+    case field::usrwrk00:
+    case field::usrwrk01:
+    case field::usrwrk02:
+      n_values = n * n_usrwrk_slots;
+      o_interpolated = platform->device.malloc<dfloat>(n_values);
+      interp.eval(n_usrwrk_slots, nekrs::fieldOffset(), nrs->bc.o_usrwrk, n, o_interpolated);
+      break;
+    case field::zero:
+      o_interpolated = platform->device.malloc<dfloat>(n_values);
+      // we don't actually use o_interpolated's data, for this trivial case
+      break;
+    default:
+      mooseError("Unhandled NekFieldEnum in interpolatePoints!");
+  }
+
+  // the interpolation happens on device, so we need to copy it back to the host
+  std::vector<dfloat> all_interpolated_values(n_values);
+  o_interpolated.copyTo(all_interpolated_values.data(), n_values);
+
+  // but we only want one field; for some fields, such as velocity (3) and scalars (Nscalar),
+  // our all_interpolated_values array is filled with more than one "quantity." Here, we need to
+  // mask it out
+  std::vector<dfloat> interpolated(n);
+  switch (field)
+  {
+    case field::velocity_component:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i] * component(0) +
+                          all_interpolated_values[i + n] * component(1) +
+                          all_interpolated_values[i + 2 * n] * component(2);
+      break;
+    case field::velocity_x:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i];
+      break;
+    case field::velocity_y:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i + n];
+      break;
+    case field::velocity_z:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i + 2 * n];
+      break;
+    case field::velocity:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] =
+            std::sqrt(all_interpolated_values[i] * all_interpolated_values[i] +
+                      all_interpolated_values[i + n] * all_interpolated_values[i + n] +
+                      all_interpolated_values[i + 2 * n] * all_interpolated_values[i + 2 * n]);
+      break;
+    case field::velocity_x_squared:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i] * all_interpolated_values[i];
+      break;
+    case field::velocity_y_squared:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i + n] * all_interpolated_values[i + n];
+      break;
+    case field::velocity_z_squared:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i + 2 * n] * all_interpolated_values[i + 2 * n];
+      break;
+    case field::pressure:
+    case field::temperature:
+      // pressure and temperature are both first entries because we enforce temperature to be zeroth
+      // scalar
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i];
+      break;
+    case field::scalar01:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i + nekrs::scalarSlot(1) * n];
+      break;
+    case field::scalar02:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i + nekrs::scalarSlot(2) * n];
+      break;
+    case field::scalar03:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i + nekrs::scalarSlot(3) * n];
+      break;
+    case field::unity:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = 1.0;
+      break;
+    case field::usrwrk00:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i];
+      break;
+    case field::usrwrk01:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i + n];
+      break;
+    case field::usrwrk02:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = all_interpolated_values[i + 2 * n];
+      break;
+    case field::zero:
+      for (unsigned int i = 0; i < n; ++i)
+        interpolated[i] = 0.0;
+      break;
+    default:
+      mooseError("Unhandled NekFieldEnum in interpolatePoints!");
+  }
+
+  // dimensionalize
+  for (unsigned int i = 0; i < n; ++i)
+    interpolated[i] =
+        interpolated[i] * nondimensionalDivisor(field) + nondimensionalAdditive(field);
+
+  o_interpolated.free();
+
+  return interpolated;
+}
+
+dfloat
+computeTriangleArea(const Point & v1, const Point & v2, const Point & v3)
+{
+  const dfloat ax = v2(0) - v1(0);
+  const dfloat ay = v2(1) - v1(1);
+  const dfloat az = v2(2) - v1(2);
+  const dfloat bx = v3(0) - v1(0);
+  const dfloat by = v3(1) - v1(1);
+  const dfloat bz = v3(2) - v1(2);
+
+  const dfloat crossX = ay * bz - az * by;
+  const dfloat crossY = az * bx - ax * bz;
+  const dfloat crossZ = ax * by - ay * bx;
+
+  return 0.5 * std::sqrt(std::abs(crossX * crossX + crossY * crossY + crossZ * crossZ));
+}
+
+int
+globalLagrangeIndexToRank(unsigned int index, const std::map<int, int> & rank_to_num_l_points)
+{
+  unsigned int max = rank_to_num_l_points.at(0);
+  for (const auto & [rank, num_pts] : rank_to_num_l_points)
+  {
+    if (index < max)
+      return rank;
+    else
+      max += rank_to_num_l_points.at(rank + 1);
+  }
+
+  mooseError("Internal error in globalLagrangeIndexToRank");
+  return 0;
+}
+
+double
+usrwrkSTLIntegral(unsigned int slot,
+                  const std::vector<Point> & stl_vertices,
+                  const std::map<int, int> & rank_to_num_l_points,
+                  int n_elems)
+{
+  double integral = 0.0;
+  int local_index = 0;
+  for (unsigned int e = 0; e < n_elems; ++e)
+  {
+    if (nekrs::globalLagrangeIndexToRank(e, rank_to_num_l_points) == commRank())
+    {
+      // vertices are grouped in 3's to map to each element
+      auto elem_offset = e * 3;
+      auto area = computeTriangleArea(
+          stl_vertices[elem_offset], stl_vertices[elem_offset + 1], stl_vertices[elem_offset + 2]);
+
+      integral += usrwrk[slot + local_index++] * area;
+    }
+  }
+
+  double total_integral = 0;
+  MPI_Allreduce(&integral, &total_integral, 1, MPI_DOUBLE, MPI_SUM, platform->comm.mpiComm());
+  return total_integral;
+}
+
 bool
 scratchAvailable()
 {
@@ -394,14 +733,23 @@ viscosity()
   return scales.rho_ref * scales.U_ref * scales.L_ref / Re;
 }
 
+void
+enforceScalarZeroIsTemperature()
+{
+  if (scalarName(0) != "temperature")
+    mooseError(firstPassiveScalarNamingError());
+}
+
 double
 Pr()
 {
-  dfloat rho, rho_cp, k;
+  dfloat rho, rho_cp;
   setupAide & options = platform->options;
   options.getArgs("FLUID DENSITY", rho);
   options.getArgs("SCALAR00 TRANSPORTCOEFF", rho_cp);
-  options.getArgs("SCALAR00 DIFFUSIONCOEFF", k);
+
+  enforceScalarZeroIsTemperature();
+  double k = scalarDiffusionCoeff(0);
 
   dfloat Pe = 1.0 / k;
   dfloat conductivity = scales.rho_ref * scales.U_ref * scales.Cp_ref * scales.L_ref / Pe;
@@ -1416,20 +1764,27 @@ pressureSurfaceForce(const std::vector<int> & boundary_id, const Point & directi
 }
 
 double
-heatFluxIntegral(const std::vector<int> & boundary_id, const nek_mesh::NekMeshEnum pp_mesh)
+scalarDiffusionCoeff(const unsigned int & scalar_id)
 {
-  mesh_t * mesh = getMesh(pp_mesh);
-
   // TODO: This function only works correctly if the conductivity is constant, because
   // otherwise we need to copy the conductivity from device to host
   double k;
-  platform->options.getArgs("SCALAR00 DIFFUSIONCOEFF", k);
+  platform->options.getArgs("SCALAR" + scalarDigitStr(scalar_id) + " DIFFUSIONCOEFF", k);
+  return k;
+}
+
+double
+diffusiveFluxIntegral(const std::vector<int> & boundary_id,
+                      const unsigned int & scalar_id,
+                      const nek_mesh::NekMeshEnum pp_mesh)
+{
+  mesh_t * mesh = getMesh(pp_mesh);
+  double k = scalarDiffusionCoeff(scalar_id);
 
   double integral = 0.0;
   double * grad_T = (double *)calloc(3 * mesh->Np, sizeof(double));
 
-  const auto sid = nrs->scalar->nameToIndex.find("temperature")->second;
-  const int offset = sid * scalarFieldOffset();
+  const int offset = scalar_id * scalarFieldOffset();
 
   for (int i = 0; i < mesh->Nelements; ++i)
   {
@@ -1471,7 +1826,7 @@ heatFluxIntegral(const std::vector<int> & boundary_id, const nek_mesh::NekMeshEn
   MPI_Allreduce(&integral, &total_integral, 1, MPI_DOUBLE, MPI_SUM, platform->comm.mpiComm());
 
   // multiply by the reference heat flux and an area factor to dimensionalize
-  total_integral *= scales.flux_ref * scales.A_ref;
+  total_integral *= nondimensionalDivisor(fluxToWriteField(scalar_id)) * scales.A_ref;
 
   return total_integral;
 }
@@ -1525,17 +1880,44 @@ gradient(const int offset,
   }
 }
 
-bool
-isHeatFluxBoundary(const int boundary)
+std::string
+onlyScalarName(const std::string object)
 {
-  auto sid = scalarDigitStr(nrs->scalar->nameToIndex.find("temperature")->second);
-  auto bcType = platform->app->bc->typeId(boundary, "scalar" + sid);
+  if (!nrs->Nscalar)
+    mooseError("There are no scalars in the NekRS problem, so we failed to identify a suitable "
+               "default for the 'scalar' parameter in " +
+               object + ".");
 
-  // the purpose of this function is to check if the user has a non-zero flux boundary
-  // condition so that if MOOSE sends data to NekRS it will actually be used (even
-  // though zeroNeumann is technically a heat flux condition, it would not indicate
-  // the user has set up their model correctly)
-  return bcType == bdryBase::bcType_udfNeumann;
+  if (Nscalar() > 1)
+    mooseError("There is more than one scalar in the NekRS problem, so we failed to identify a "
+               "default for the 'scalar' parameter in " +
+               object + ". Please specify 'scalar'.");
+
+  return scalarName(0);
+}
+
+std::string
+scalarName(const unsigned int & scalar_id)
+{
+  if (!hasScalarVariable(scalar_id))
+    mooseError("NekRS problem does not have a scalar with index ", scalar_id);
+
+  auto smap = nrs->scalar->nameToIndex;
+  for (auto it = smap.begin(); it != smap.end(); ++it)
+    if (it->second == scalar_id)
+      return it->first;
+
+  mooseError("internal error");
+}
+
+unsigned int
+scalarID(const std::string & name)
+{
+  if (nrs->scalar)
+    if (nrs->scalar->nameToIndex.count(name))
+      return nrs->scalar->nameToIndex.find(name)->second;
+
+  mooseError("The NekRS case files do not have a scalar by the name '" + name + "'.");
 }
 
 bool
@@ -1552,15 +1934,6 @@ isTemperatureBoundary(const int boundary)
 
   auto bcType = platform->app->bc->typeId(boundary, "scalar" + sid);
   return bcType == bdryBase::bcType_udfDirichlet;
-}
-
-const std::string
-temperatureBoundaryType(const int boundary)
-{
-  auto sid = scalarDigitStr(nrs->scalar->nameToIndex.find("temperature")->second);
-
-  auto bcType = platform->app->bc->typeId(boundary, "scalar" + sid);
-  return platform->app->bc->sBcIDToText.at(bcType);
 }
 
 int
@@ -1682,11 +2055,9 @@ get_temperature(const int id, const int surf_offset)
 }
 
 double
-get_flux(const int id, const int surf_offset)
+get_flux(const int sid, const int id, const int surf_offset)
 {
-  // TODO: this function does not support non-constant thermal conductivity
-  double k;
-  platform->options.getArgs("SCALAR00 DIFFUSIONCOEFF", k);
+  double k = scalarDiffusionCoeff(sid);
 
   // this call of nek_mesh::all should be fine because flux is not a 'field' which can be
   // provided to the postprocessors which have the option to operate only on part of the mesh
@@ -1694,7 +2065,6 @@ get_flux(const int id, const int surf_offset)
   int elem_id = id / mesh->Np;
   int vertex_id = id % mesh->Np;
 
-  const auto sid = nrs->scalar->nameToIndex.find("temperature")->second;
   const int offset = sid * scalarFieldOffset();
   // This function is slightly inefficient, because we compute grad(T) for all nodes in
   // an element even though we only call this function for one node at a time
@@ -1707,6 +2077,30 @@ get_flux(const int id, const int surf_offset)
   freePointer(grad_T);
 
   return -k * normal_grad_T;
+}
+
+double
+get_heat_flux(const int id, const int surf_offset)
+{
+  return get_flux(0, id, surf_offset);
+}
+
+double
+get_scalar01_flux(const int id, const int surf_offset)
+{
+  return get_flux(scalarSlot(1), id, surf_offset);
+}
+
+double
+get_scalar02_flux(const int id, const int surf_offset)
+{
+  return get_flux(scalarSlot(2), id, surf_offset);
+}
+
+double
+get_scalar03_flux(const int id, const int surf_offset)
+{
+  return get_flux(scalarSlot(3), id, surf_offset);
 }
 
 double
@@ -1773,20 +2167,72 @@ get_velocity_z_squared(const int id, const int surf_offset)
   return std::pow(get_velocity_z(id, surf_offset), 2);
 }
 
+std::string
+firstPassiveScalarNamingError()
+{
+  std::string s =
+      "Cardinal assumes that the temperature variable is the first passive scalar, which must be "
+      "named 'temperature' in the par file (i.e. in a [SCALAR TEMPERATURE] block).";
+  if (Nscalar() == 0)
+    s += " However, your par file does not have any passive scalars.";
+  else
+    s += " However, your first passive scalar is named '" + scalarName(0) + "'.";
+
+  return s;
+}
+
 void
 checkFieldValidity(const field::NekWriteEnum & field)
 {
   switch (field)
   {
-    case field::flux:
+    case field::heat_flux:
       if (!hasTemperatureVariable())
         mooseError("Cannot get NekRS heat flux "
-                   "because your Nek case files do not have a temperature variable!");
+                   "because your Nek case files do not have a temperature variable! " +
+                   firstPassiveScalarNamingError());
       break;
     case field::heat_source:
       if (!hasTemperatureVariable())
         mooseError("Cannot get NekRS heat source "
-                   "because your Nek case files do not have a temperature variable!");
+                   "because your Nek case files do not have a temperature variable! " +
+                   firstPassiveScalarNamingError());
+      break;
+    case field::scalar01_flux:
+      if (!hasScalarVariable(1))
+        mooseError("Cannot get NekRS scalar01 flux "
+                   "because your Nek case files do not have at least two scalars (the zeroth "
+                   "scalar is assumed to be temperature)");
+      break;
+    case field::scalar01_source:
+      if (!hasScalarVariable(1))
+        mooseError("Cannot get NekRS scalar01 volumetric source "
+                   "because your Nek case files do not have at least two scalars (the zeroth "
+                   "scalar is assumed to be temperature)");
+      break;
+    case field::scalar02_flux:
+      if (!hasScalarVariable(2))
+        mooseError("Cannot get NekRS scalar02 flux "
+                   "because your Nek case files do not have at least three scalars (the zeroth "
+                   "scalar is assumed to be temperature)");
+      break;
+    case field::scalar02_source:
+      if (!hasScalarVariable(2))
+        mooseError("Cannot get NekRS scalar02 volumetric source "
+                   "because your Nek case files do not have at least three scalars (the zeroth "
+                   "scalar is assumed to be temperature)");
+      break;
+    case field::scalar03_flux:
+      if (!hasScalarVariable(3))
+        mooseError("Cannot get NekRS scalar03 flux "
+                   "because your Nek case files do not have at least four scalars (the zeroth "
+                   "scalar is assumed to be temperature)");
+      break;
+    case field::scalar03_source:
+      if (!hasScalarVariable(3))
+        mooseError("Cannot get NekRS scalar03 volumetric source "
+                   "because your Nek case files do not have at least four scalars (the zeroth "
+                   "scalar is assumed to be temperature)");
       break;
     case field::x_displacement:
     case field::y_displacement:
@@ -1817,7 +2263,8 @@ checkFieldValidity(const field::NekFieldEnum & field)
     case field::temperature:
       if (!hasTemperatureVariable())
         mooseError("Cannot find 'temperature' "
-                   "because your Nek case files do not have a temperature variable!");
+                   "because your Nek case files do not have a temperature variable! " +
+                   firstPassiveScalarNamingError());
       break;
     case field::scalar01:
       if (!hasScalarVariable(1))
@@ -1860,8 +2307,17 @@ double (*solutionPointer(const field::NekWriteEnum & field))(int, int)
 
   switch (field)
   {
-    case field::flux:
-      f = &get_flux;
+    case field::heat_flux:
+      f = &get_heat_flux;
+      break;
+    case field::scalar01_flux:
+      f = &get_scalar01_flux;
+      break;
+    case field::scalar02_flux:
+      f = &get_scalar02_flux;
+      break;
+    case field::scalar03_flux:
+      f = &get_scalar03_flux;
       break;
     default:
       mooseError("Unhandled NekWriteEnum in solutionPointer!");
@@ -1949,6 +2405,9 @@ initializeDimensionalScales(const double U,
                             const double L,
                             const double rho,
                             const double Cp,
+                            const double transport_coeff_1,
+                            const double transport_coeff_2,
+                            const double transport_coeff_3,
                             const double s01,
                             const double ds01,
                             const double s02,
@@ -1964,6 +2423,9 @@ initializeDimensionalScales(const double U,
   scales.V_ref = L * L * L;
   scales.rho_ref = rho;
   scales.Cp_ref = Cp;
+  scales.transport_coeff_1_ref = transport_coeff_1;
+  scales.transport_coeff_2_ref = transport_coeff_2;
+  scales.transport_coeff_3_ref = transport_coeff_3;
   scales.t_ref = L / U;
   scales.P_ref = rho * U * U;
 
@@ -1974,8 +2436,15 @@ initializeDimensionalScales(const double U,
   scales.s03_ref = s03;
   scales.ds03_ref = ds03;
 
-  scales.flux_ref = rho * U * Cp * dT;
-  scales.source_ref = scales.flux_ref / L;
+  scales.heat_flux_ref = rho * U * Cp * dT;
+  scales.heat_source_ref = scales.heat_flux_ref / L;
+
+  scales.scalar01_flux_ref = transport_coeff_1 * U * ds01;
+  scales.scalar02_flux_ref = transport_coeff_2 * U * ds02;
+  scales.scalar03_flux_ref = transport_coeff_3 * U * ds03;
+  scales.scalar01_source_ref = scales.scalar01_flux_ref / L;
+  scales.scalar02_source_ref = scales.scalar02_flux_ref / L;
+  scales.scalar03_source_ref = scales.scalar03_flux_ref / L;
 }
 
 double
@@ -2025,8 +2494,14 @@ nondimensionalAdditive(const field::NekWriteEnum & field)
 {
   switch (field)
   {
-    case field::flux:
+    case field::heat_flux:
     case field::heat_source:
+    case field::scalar01_flux:
+    case field::scalar01_source:
+    case field::scalar02_flux:
+    case field::scalar02_source:
+    case field::scalar03_flux:
+    case field::scalar03_source:
     case field::x_displacement:
     case field::y_displacement:
     case field::z_displacement:
@@ -2044,10 +2519,22 @@ nondimensionalDivisor(const field::NekWriteEnum & field)
 {
   switch (field)
   {
-    case field::flux:
-      return scales.flux_ref;
+    case field::heat_flux:
+      return scales.heat_flux_ref;
     case field::heat_source:
-      return scales.source_ref;
+      return scales.heat_source_ref;
+    case field::scalar01_flux:
+      return scales.scalar01_flux_ref;
+    case field::scalar01_source:
+      return scales.scalar01_source_ref;
+    case field::scalar02_flux:
+      return scales.scalar02_flux_ref;
+    case field::scalar02_source:
+      return scales.scalar02_source_ref;
+    case field::scalar03_flux:
+      return scales.scalar03_flux_ref;
+    case field::scalar03_source:
+      return scales.scalar03_source_ref;
     case field::x_displacement:
     case field::y_displacement:
     case field::z_displacement:
@@ -2106,10 +2593,10 @@ nondimensionalDivisor(const field::NekFieldEnum & field)
 Real
 scratchUnits(const int slot)
 {
-  // if (indices.flux != -1 && slot == indices.flux / nekrs::fieldOffset())
-  //   return scales.flux_ref;
+  // if (indices.heat_flux != -1 && slot == indices.heat_flux / nekrs::fieldOffset())
+  //   return scales.heat_flux_ref;
   // else if (indices.heat_source != -1 && slot == indices.heat_source / nekrs::fieldOffset())
-  //   return scales.source_ref;
+  //   return scales.heat_source_ref;
   if (is_nondimensional)
   {
     mooseDoOnce(mooseWarning(
