@@ -760,11 +760,6 @@ endif()
 # OpenMC
 # -----------------------------------------------------------------------------
 if(ENABLE_OPENMC)
-  set(_openmc_vendored ON)
-  if(EXISTS "$ENV{CONDA_PREFIX}/share/moose-compilers")
-    set(_openmc_vendored OFF)
-  endif()
-
   # libmesh only needs a DEPENDS when built from source; a pre-built
   # install is already there to find.
   set(_openmc_depends cardinal-check-container)
@@ -776,6 +771,38 @@ if(ENABLE_OPENMC)
   endif()
   if(ENABLE_XDG)
     list(APPEND _openmc_depends xdg)
+  endif()
+
+  # Points OpenMC's own FetchContent at a local fmt/pugixml checkout instead
+  # of fetching from network, when one is already present -- unlike every
+  # other dependency here, these are optional: skipped (no clone fallback)
+  # if absent, since OpenMC's own FetchContent still works without them.
+  set(_openmc_fetchcontent_args "")
+  cardinal_submodule_populated(contrib/fmt _fmt_populated)
+  if(_fmt_populated)
+    add_custom_target(openmc_fmt_mirror
+      COMMAND ${CMAKE_COMMAND}
+              -DIN_SOURCE_DIR=${CMAKE_SOURCE_DIR}/contrib/fmt
+              -DDEST_DIR=${CARDINAL_STAGE_DIR}/contrib/fmt
+              -P ${CMAKE_SOURCE_DIR}/cmake/CardinalMirrorSubmodule.cmake
+      DEPENDS cardinal-check-container
+      COMMENT "Cardinal: mirroring contrib/fmt into the build tree for openmc"
+      VERBATIM)
+    list(APPEND _openmc_depends openmc_fmt_mirror)
+    list(APPEND _openmc_fetchcontent_args -DFETCHCONTENT_SOURCE_DIR_FMT=${CARDINAL_STAGE_DIR}/contrib/fmt)
+  endif()
+  cardinal_submodule_populated(contrib/pugixml _pugixml_populated)
+  if(_pugixml_populated)
+    add_custom_target(openmc_pugixml_mirror
+      COMMAND ${CMAKE_COMMAND}
+              -DIN_SOURCE_DIR=${CMAKE_SOURCE_DIR}/contrib/pugixml
+              -DDEST_DIR=${CARDINAL_STAGE_DIR}/contrib/pugixml
+              -P ${CMAKE_SOURCE_DIR}/cmake/CardinalMirrorSubmodule.cmake
+      DEPENDS cardinal-check-container
+      COMMENT "Cardinal: mirroring contrib/pugixml into the build tree for openmc"
+      VERBATIM)
+    list(APPEND _openmc_depends openmc_pugixml_mirror)
+    list(APPEND _openmc_fetchcontent_args -DFETCHCONTENT_SOURCE_DIR_PUGIXML=${CARDINAL_STAGE_DIR}/contrib/pugixml)
   endif()
 
   cardinal_add_submodule_dependency(openmc
@@ -792,7 +819,9 @@ if(ENABLE_OPENMC)
       -DOPENMC_USE_XDG=${ENABLE_XDG}
       -DDAGMC_DIR=${CARDINAL_INSTALL_DIR}
       -DXDG_DIR=${CARDINAL_INSTALL_DIR}
-      -DOPENMC_FORCE_VENDORED_LIBS=${_openmc_vendored}
+      -DOPENMC_FORCE_FETCHCONTENT=ON
+      -DOPENMC_BUILD_TESTS=OFF
+      ${_openmc_fetchcontent_args}
       -DCMAKE_C_COMPILER=${LIBMESH_CC_LIST}
       -DCMAKE_CXX_COMPILER=${LIBMESH_CXX_LIST}
       -DCMAKE_Fortran_COMPILER=${LIBMESH_FC_LIST}
