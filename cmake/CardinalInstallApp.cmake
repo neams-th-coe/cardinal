@@ -1,5 +1,5 @@
 # Installs Cardinal (cardinal-<method>, the MOOSE libraries it links, and
-# nekRS/OpenMC/MOAB/Embree/double-down/DAGMC/nuclear_data) into
+# nekRS/OpenMC/MOAB/Embree/double-down/DAGMC/XDG/nuclear_data) into
 # CARDINAL_FINAL_INSTALL_DIR as a self-contained, relocatable install that
 # keeps working after CARDINAL_STAGE_DIR (the build tree) is deleted.
 #
@@ -12,9 +12,9 @@
 #
 # Two steps:
 #   1. CARDINAL_INSTALL_DIR's staged tree (nekRS/OpenMC/MOAB/Embree/
-#      double-down/DAGMC/nuclear_data, already merged into one shared
+#      double-down/DAGMC/XDG/nuclear_data, already merged into one shared
 #      prefix) is copied wholesale into CARDINAL_FINAL_INSTALL_DIR/install
-#      -- its own subdirectory, since it's a merge of six independent
+#      -- its own subdirectory, since it's a merge of seven independent
 #      install trees that would otherwise bury cardinal-opt in unrelated
 #      files.
 #   2. cardinal-opt and the MOOSE framework/module libraries it needs --
@@ -27,7 +27,7 @@
 #   CARDINAL_APP               - path to the built cardinal-<method> executable
 #   CARDINAL_STAGE_DIR         - the build tree root (CMAKE_BINARY_DIR)
 #   CARDINAL_INSTALL_DIR       - nekRS/OpenMC/MOAB/Embree/double-down/DAGMC/
-#                                 nuclear_data's fixed staging location
+#                                 XDG/nuclear_data's fixed staging location
 #   CARDINAL_FINAL_INSTALL_DIR - the real, user-facing install prefix
 #                                 (CMAKE_INSTALL_PREFIX)
 #   CARDINAL_SOURCE_DIR        - the Cardinal checkout CMake was configured from
@@ -63,7 +63,7 @@ file(MAKE_DIRECTORY "${_final_install_dir}/bin")
 file(MAKE_DIRECTORY "${_final_install_dir}/lib")
 
 # Computes the $ORIGIN-relative replacement for one old RPATH entry already
-# known to be one of step 1's six staged dependencies, now living under
+# known to be one of step 1's seven staged dependencies, now living under
 # CARDINAL_FINAL_INSTALL_DIR/install instead of CARDINAL_INSTALL_DIR.
 # Remapped individually, not collapsed into the flat MOOSE target below:
 # collapsing broke cardinal-opt with "libocca.so: cannot open shared object
@@ -85,7 +85,7 @@ endfunction()
 # entry becomes one of:
 #   - unchanged, if already $ORIGIN-relative or genuinely external;
 #   - individually remapped under CARDINAL_FINAL_INSTALL_DIR/install, if one
-#     of step 1's six staged dependencies;
+#     of step 1's seven staged dependencies;
 #   - collapsed to the single shared $ORIGIN<origin_suffix> target, if some
 #     other CARDINAL_STAGE_DIR path (Cardinal's own output, or a MOOSE
 #     framework/module library).
@@ -202,7 +202,7 @@ function(cardinal_install_relink_mirrored source dest)
   endif()
 endfunction()
 
-# --- Step 1: nekRS/OpenMC/MOAB/Embree/double-down/DAGMC/nuclear_data.
+# --- Step 1: nekRS/OpenMC/MOAB/Embree/double-down/DAGMC/XDG/nuclear_data.
 # -a preserves the symlink chains libtool-style shared libraries rely on
 # (libfoo.so -> libfoo.so.1 -> libfoo.so.1.2.3).
 if(NOT _staging_install_dir STREQUAL _final_staged_dir)
@@ -228,7 +228,7 @@ if(NOT _staging_install_dir STREQUAL _final_staged_dir)
       cardinal_install_relink_mirrored("${_source}" "${_dest}")
     endif()
   endforeach()
-  message(STATUS "Cardinal: copied the staged nekRS/OpenMC/MOAB/Embree/double-down/DAGMC/nuclear_data install from ${_staging_install_dir} to ${_final_staged_dir}")
+  message(STATUS "Cardinal: copied the staged nekRS/OpenMC/MOAB/Embree/double-down/DAGMC/XDG/nuclear_data install from ${_staging_install_dir} to ${_final_staged_dir}")
 endif()
 
 # --- Step 2: the app itself, plus whatever MOOSE framework/module

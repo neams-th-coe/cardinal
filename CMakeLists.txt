@@ -33,6 +33,7 @@ option(ENABLE_NEK         "Build Cardinal with NekRS coupling"    ON)
 option(ENABLE_OPENMC      "Build Cardinal with OpenMC coupling"   ON)
 option(ENABLE_DAGMC       "Build OpenMC with DAGMC support"       OFF)
 option(ENABLE_DOUBLE_DOWN "Use Double-Down for DAGMC ray tracing" OFF)
+option(ENABLE_XDG         "Use XDG for OpenMC unstructured mesh tallies" OFF)
 
 # NekRS's own OCCA device backends, off by default to match the container
 # build. CUDA/HIP/DPCPP also select PETSc's own GPU backend when built from
@@ -83,6 +84,17 @@ if(ENABLE_DAGMC AND NOT ENABLE_DOUBLE_DOWN)
     "Cardinal: building with DAGMC but without Double-Down. For mesh-based "
     "geometries, Double-Down can yield speedups of ~100x and is highly "
     "recommended (-DENABLE_DOUBLE_DOWN=ON).")
+endif()
+
+if(ENABLE_XDG AND NOT ENABLE_OPENMC)
+  message(FATAL_ERROR "ENABLE_XDG requires ENABLE_OPENMC")
+endif()
+
+if(ENABLE_OPENMC AND NOT ENABLE_XDG)
+  message(WARNING
+    "Cardinal: building with OpenMC but without XDG. For unstructured mesh "
+    "tallies, XDG can yield speedups of ~3x and is highly recommended "
+    "(-DENABLE_XDG=ON).")
 endif()
 
 # CMAKE_BUILD_TYPE, left unset, lets METHOD (opt/dbg/..., framework/build.mk)
@@ -546,10 +558,42 @@ if(ENABLE_NEK5000_TOOLS)
 endif()
 
 # -----------------------------------------------------------------------------
-# DAGMC/MOAB/Embree/double-down: CAD/mesh-based geometry support, consumed by
-# OpenMC via -DDAGMC_DIR. MOAB and Embree are independent of each other;
-# double-down needs both; DAGMC needs MOAB always, and double-down/Embree
-# only when ENABLE_DOUBLE_DOWN is on.
+# Embree: ray-tracing backend shared by Double-Down (DAGMC) and XDG, built
+# whenever either wants it, independent of ENABLE_DAGMC.
+# -----------------------------------------------------------------------------
+if(ENABLE_DOUBLE_DOWN OR ENABLE_XDG)
+  cardinal_add_submodule_dependency(embree
+    SUBMODULE_PATH contrib/embree
+    SOURCE_DIR      ${CARDINAL_STAGE_DIR}/contrib/embree
+    BINARY_DIR      ${CARDINAL_STAGE_DIR}/build/embree
+    INSTALL_DIR     ${CARDINAL_INSTALL_DIR}
+    DEPENDS         cardinal-check-container
+    CMAKE_ARGS
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+      -DCMAKE_C_COMPILER=${LIBMESH_CC_LIST}
+      -DCMAKE_CXX_COMPILER=${LIBMESH_CXX_LIST}
+      -DCMAKE_Fortran_COMPILER=${LIBMESH_FC_LIST}
+      -DCMAKE_PREFIX_PATH=${LIBMESH_DIR}
+      -DCMAKE_INSTALL_PREFIX=${CARDINAL_INSTALL_DIR}
+      -DCMAKE_INSTALL_LIBDIR=lib
+      -DCMAKE_INSTALL_MESSAGE=LAZY
+      -DEMBREE_TUTORIALS=OFF
+      -DEMBREE_TASKING_SYSTEM=INTERNAL
+      -DEMBREE_IGNORE_CMAKE_CXX_FLAGS=OFF
+      # Disables Intel-exclusive ISAs, matching the Makefile's own portable
+      # default.
+      -DEMBREE_MAX_ISA=NONE
+      -DEMBREE_ISA_SSE2=OFF
+      -DEMBREE_ISA_SSE42=OFF
+      -DEMBREE_ISA_AVX=OFF
+      -DEMBREE_ISA_AVX2=ON
+      -DEMBREE_ISA_AVX512=OFF)
+endif()
+
+# -----------------------------------------------------------------------------
+# DAGMC/MOAB/double-down: CAD/mesh-based geometry support, consumed by OpenMC
+# via -DDAGMC_DIR. DAGMC needs MOAB always, and double-down only when
+# ENABLE_DOUBLE_DOWN is on.
 # -----------------------------------------------------------------------------
 if(ENABLE_DAGMC)
   # Matches the Makefile's own default.
@@ -615,26 +659,6 @@ if(ENABLE_DAGMC)
     VERBATIM)
 
   if(ENABLE_DOUBLE_DOWN)
-    cardinal_add_submodule_dependency(embree
-      SUBMODULE_PATH contrib/embree
-      SOURCE_DIR      ${CARDINAL_STAGE_DIR}/contrib/embree
-      BINARY_DIR      ${CARDINAL_STAGE_DIR}/build/embree
-      INSTALL_DIR     ${CARDINAL_INSTALL_DIR}
-      DEPENDS         cardinal-check-container
-      CMAKE_ARGS
-        -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
-        -DCMAKE_C_COMPILER=${LIBMESH_CC_LIST}
-        -DCMAKE_CXX_COMPILER=${LIBMESH_CXX_LIST}
-        -DCMAKE_Fortran_COMPILER=${LIBMESH_FC_LIST}
-        -DCMAKE_PREFIX_PATH=${LIBMESH_DIR}
-        -DCMAKE_INSTALL_PREFIX=${CARDINAL_INSTALL_DIR}
-        -DCMAKE_INSTALL_LIBDIR=lib
-        -DCMAKE_INSTALL_MESSAGE=LAZY
-        -DEMBREE_TUTORIALS=OFF
-        -DEMBREE_TUTORIALS_GLFW=OFF
-        -DEMBREE_TASKING_SYSTEM=INTERNAL
-        -DEMBREE_IGNORE_CMAKE_CXX_FLAGS=OFF)
-
     cardinal_add_submodule_dependency(doubledown
       SUBMODULE_PATH contrib/double-down
       SOURCE_DIR      ${CARDINAL_STAGE_DIR}/contrib/double-down
@@ -690,6 +714,49 @@ if(ENABLE_DAGMC)
 endif()
 
 # -----------------------------------------------------------------------------
+# XDG: OpenMC's unstructured-mesh-tally backend, consumed via -DXDG_DIR.
+# Needs Embree but, unlike DAGMC/double-down, not MOAB.
+# -----------------------------------------------------------------------------
+if(ENABLE_XDG)
+  cardinal_add_submodule_dependency(xdg
+    SUBMODULE_PATH contrib/xdg
+    SOURCE_DIR      ${CARDINAL_STAGE_DIR}/contrib/xdg
+    BINARY_DIR      ${CARDINAL_STAGE_DIR}/build/xdg
+    INSTALL_DIR     ${CARDINAL_INSTALL_DIR}
+    DEPENDS         embree cardinal-check-container
+    CMAKE_ARGS
+      -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
+      -DCMAKE_C_COMPILER=${LIBMESH_CC_LIST}
+      -DCMAKE_CXX_COMPILER=${LIBMESH_CXX_LIST}
+      -DCMAKE_Fortran_COMPILER=${LIBMESH_FC_LIST}
+      -DCMAKE_PREFIX_PATH=${LIBMESH_DIR}
+      -DCMAKE_INSTALL_PREFIX=${CARDINAL_INSTALL_DIR}
+      -DCMAKE_INSTALL_LIBDIR=lib
+      -DCMAKE_INSTALL_MESSAGE=LAZY
+      -DEMBREE_DIR=${CARDINAL_INSTALL_DIR}
+      -DXDG_ENABLE_MOAB=OFF
+      -DXDG_ENABLE_LIBMESH=ON
+      -DXDG_LINK_MPI=ON
+      -DXDG_ENABLE_EMBREE=ON
+      -DXDG_BUILD_TESTS=OFF
+      -DXDG_BUILD_TOOLS=OFF
+      -DXDG_BUILD_EXAMPLES=OFF)
+
+  # OpenMC's and XDG's own vendored fmt libraries can collide in the shared
+  # install prefix; same crude cleanup as the Makefile's build_xdg, run right
+  # before xdg's own install step.
+  add_custom_target(xdg_fmt_fixup
+    COMMAND ${CMAKE_COMMAND} -E rm -rf
+            ${CARDINAL_INSTALL_DIR}/lib/cmake/fmt
+            ${CARDINAL_INSTALL_DIR}/lib/pkgconfig/fmt.pc
+            ${CARDINAL_INSTALL_DIR}/lib/libfmt.a
+    DEPENDS xdg-build
+    COMMENT "Cardinal: removing any existing fmt install before installing xdg"
+    VERBATIM)
+  add_dependencies(xdg-install xdg_fmt_fixup)
+endif()
+
+# -----------------------------------------------------------------------------
 # OpenMC
 # -----------------------------------------------------------------------------
 if(ENABLE_OPENMC)
@@ -707,6 +774,9 @@ if(ENABLE_OPENMC)
   if(ENABLE_DAGMC)
     list(APPEND _openmc_depends dagmc)
   endif()
+  if(ENABLE_XDG)
+    list(APPEND _openmc_depends xdg)
+  endif()
 
   cardinal_add_submodule_dependency(openmc
     SUBMODULE_PATH contrib/openmc
@@ -719,7 +789,9 @@ if(ENABLE_OPENMC)
       -DOPENMC_USE_LIBMESH=ON
       -DOPENMC_USE_MPI=ON
       -DOPENMC_USE_DAGMC=${ENABLE_DAGMC}
+      -DOPENMC_USE_XDG=${ENABLE_XDG}
       -DDAGMC_DIR=${CARDINAL_INSTALL_DIR}
+      -DXDG_DIR=${CARDINAL_INSTALL_DIR}
       -DOPENMC_FORCE_VENDORED_LIBS=${_openmc_vendored}
       -DCMAKE_C_COMPILER=${LIBMESH_CC_LIST}
       -DCMAKE_CXX_COMPILER=${LIBMESH_CXX_LIST}
@@ -747,7 +819,8 @@ set(_make_enable_args
   ENABLE_NEK=$<IF:$<BOOL:${ENABLE_NEK}>,yes,no>
   ENABLE_OPENMC=$<IF:$<BOOL:${ENABLE_OPENMC}>,yes,no>
   ENABLE_DAGMC=$<IF:$<BOOL:${ENABLE_DAGMC}>,yes,no>
-  ENABLE_DOUBLE_DOWN=$<IF:$<BOOL:${ENABLE_DOUBLE_DOWN}>,yes,no>)
+  ENABLE_DOUBLE_DOWN=$<IF:$<BOOL:${ENABLE_DOUBLE_DOWN}>,yes,no>
+  ENABLE_XDG=$<IF:$<BOOL:${ENABLE_XDG}>,yes,no>)
 
 
 if(ENABLE_NEK)
@@ -756,10 +829,13 @@ endif()
 if(ENABLE_OPENMC)
   list(APPEND _cardinal_depends openmc nuclear_data)
 endif()
-# Redundant with openmc's own DEPENDS (chains to dagmc transitively), listed
-# here too for a reader tracing this list directly.
+# Redundant with openmc's own DEPENDS (chains to dagmc/xdg transitively),
+# listed here too for a reader tracing this list directly.
 if(ENABLE_DAGMC)
   list(APPEND _cardinal_depends dagmc)
+endif()
+if(ENABLE_XDG)
+  list(APPEND _cardinal_depends xdg)
 endif()
 
 add_custom_target(cardinal ALL

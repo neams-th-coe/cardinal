@@ -124,6 +124,17 @@ Embree itself needs no separate configuration or build step here -- enabling Dou
 in and builds it automatically, the same way as every other dependency in [#overview].
 !alert-end!
 
+We also support [XDG](https://github.com/xdg-org/xdg) as an alternative backend for OpenMC's
+unstructured mesh tallies, independent of DAGMC. XDG support is off by default; to build with it,
+set:
+
+```
+cmake -S . -B build -DENABLE_XDG=ON
+```
+
+XDG requires `-DENABLE_OPENMC=ON` (the default). It needs Embree, which is pulled in and built
+automatically here too, but not MOAB or DAGMC.
+
 !alert! note title=Building PETSc's OpenBLAS for a single microarchitecture
 If PETSc is built from source (no `-DPETSC_DIR=...` given), its bundled OpenBLAS is built for the
 build host's own CPU only (`-DOPENBLAS_DYNAMIC_ARCH=OFF`, the default here) rather than for every
@@ -313,8 +324,8 @@ repository checkout.
 !alert! note title=Installing
 `build/` isn't meant to be kept around forever, but by default nothing needed to actually *run*
 Cardinal -- `cardinal-opt` itself, the MOOSE framework/module libraries it links, and
-nekRS/OpenMC/MOAB/Embree/Double-Down/[!ac](DAGMC) -- exists anywhere else. Installing copies all
-of that out:
+nekRS/OpenMC/MOAB/Embree/Double-Down/[!ac](DAGMC)/XDG -- exists anywhere else. Installing copies
+all of that out:
 
 ```
 cmake --install build --prefix /path/to/install
@@ -327,8 +338,9 @@ time with `--install-prefix /path/to/install`; default is `build/dist` -- see [#
   `/path/to/install/bin/cardinal-opt` even after deleting `build/` entirely.
 - +Laid out like `cardinal-opt`'s own checkout+, not a pile of every dependency's files merged
   together: `cardinal-opt`, its own `lib/`, and `share/` sit directly under `/path/to/install`,
-  while nekRS/OpenMC/MOAB/Embree/Double-Down/DAGMC -- which install as one shared tree, matching
-  the native Makefile build's own `CARDINAL_DIR/install` -- go into `/path/to/install/install`.
+  while nekRS/OpenMC/MOAB/Embree/Double-Down/DAGMC/XDG -- which install as one shared tree,
+  matching the native Makefile build's own `CARDINAL_DIR/install` -- go into
+  `/path/to/install/install`.
 - +Nothing is copied until you ask for it+: like any other CMake project, `CMAKE_INSTALL_PREFIX`
   is left alone during the ordinary build, and changing it (`ccmake` included) never invalidates
   anything already built.
