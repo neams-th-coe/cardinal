@@ -579,7 +579,7 @@ if(ENABLE_DOUBLE_DOWN OR ENABLE_XDG)
       -DCMAKE_INSTALL_MESSAGE=LAZY
       -DEMBREE_TUTORIALS=OFF
       -DEMBREE_TASKING_SYSTEM=INTERNAL
-      -DEMBREE_IGNORE_CMAKE_CXX_FLAGS=OFF
+      -DEMBREE_IGNORE_CMAKE_CXX_FLAGS=ON
       # Disables Intel-exclusive ISAs, matching the Makefile's own portable
       # default.
       -DEMBREE_MAX_ISA=NONE
