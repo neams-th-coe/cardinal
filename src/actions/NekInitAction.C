@@ -101,7 +101,7 @@ NekInitAction::act()
   setup_file = casename;
 
   const int size_target =
-      _app.isParamValid("nekrs_build_only") ? _app.getParam<int>("nekrs_build_only") : 0;
+      _app.isParamValid("nekrs_buildonly") ? _app.getParam<int>("nekrs_buildonly") : 0;
   const int ci_mode = _app.isParamValid("nekrs_cimode") ? _app.getParam<int>("nekrs_cimode") : 0;
   const std::string backend =
       _app.isParamValid("nekrs_backend") ? _app.getParam<std::string>("nekrs_backend") : "";
