@@ -1,0 +1,51 @@
+#!/bin/bash
+# sbatch job_sawtooth_slurm
+#
+# Run Cardinal on INL's Sawtooth, which uses Slurm. Note that the login shell
+# aliases sbatch->qsub and squeue->qstat; Sawtooth itself runs Slurm, so you can
+# call /usr/bin/sbatch directly if the alias gets in the way.
+
+#SBATCH --job-name=cardinal
+#SBATCH --account=employee
+# A project code is mandatory; without it submission fails with
+# "Invalid wckey specification".
+#SBATCH --wckey=moose
+#SBATCH --partition=general
+#SBATCH --nodes=4
+# Sawtooth has 48 cores per node; use all of them to get the full node's worth
+#SBATCH --ntasks-per-node=48
+#SBATCH --time=12:00:00
+#SBATCH --output=%x-%j.log
+
+set -euo pipefail
+
+module purge
+module load use.moose
+module load moose-dev-openmpi
+
+# The login environment may point PYTHONPATH at an unrelated MOOSE checkout,
+# which would then be picked up inside the container.
+unset PYTHONPATH
+
+# Revise for your repository location
+export CARDINAL_DIR=$HOME/cardinal
+export NEKRS_HOME=$CARDINAL_DIR/install
+export OPENMC_CROSS_SECTIONS=$HOME/cross_sections/endfb-vii.1-hdf5/cross_sections.xml
+
+# One rank per core. If you prefer threads, keep
+# ntasks-per-node * OMP_NUM_THREADS = 48 and pass --n-threads=$OMP_NUM_THREADS.
+export OMP_NUM_THREADS=1
+
+# OpenMPI cannot use Mellanox HCOLL collective offload inside the container and
+# otherwise prints one error per rank before falling back harmlessly.
+export OMPI_MCA_coll_hcoll_enable=0
+
+# Run a NekRS case. cardinal-opt is launched through moose-dev-exec so that it
+# executes inside the container; the wrapper binds the host OpenMPI in only when
+# launched under mpiexec, so use mpiexec rather than srun.
+cd "$CARDINAL_DIR/test/tests/cht/sfr_pincell"
+mpiexec -n "$SLURM_NTASKS" moose-dev-exec "$CARDINAL_DIR/cardinal-opt" -i nek_master.i
+
+# Run an OpenMC case
+cd "$CARDINAL_DIR/test/tests/neutronics/feedback/lattice"
+mpiexec -n "$SLURM_NTASKS" moose-dev-exec "$CARDINAL_DIR/cardinal-opt" -i openmc_master.i
