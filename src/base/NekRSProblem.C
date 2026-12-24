@@ -208,7 +208,9 @@ NekRSProblem::~NekRSProblem()
 {
   // write nekRS solution to output if not already written for this step; nekRS does this
   // behavior, so we duplicate it
-  if (!_is_output_step && !_skip_final_field_file)
+  // In syntax-only mode nothing is ever solved and initialSetup() never runs, so
+  // _timestepper is still null and there is no final solution to write out.
+  if (!_app.checkInput() && !_is_output_step && !_skip_final_field_file)
   {
     if (_write_fld_files)
       mooseWarning(
