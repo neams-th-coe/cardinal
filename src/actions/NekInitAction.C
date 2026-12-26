@@ -19,6 +19,8 @@
 #ifdef ENABLE_NEK_COUPLING
 
 #include "NekInitAction.h"
+
+#include <cstdlib>
 #include "NekInterface.h"
 #include "UserErrorChecking.h"
 
@@ -165,6 +167,23 @@ NekInitAction::act()
   nekrs::setNekSetupTime(elapsedTime);
 
   _console << "initialization took " << elapsedTime << " s" << std::endl;
+
+  // Kernel pre-compilation is all that was asked for. NekRS never constructs its
+  // solvers in this mode, so every Cardinal object created after this point
+  // would query solver state that does not exist - nrs->scalar is null, and any
+  // of Cardinal's ~40 Nek* classes an input happens to use will dereference it.
+  // Stop here instead, which also matches NekRS's own --build-only behaviour of
+  // compiling and exiting.
+  if (nekrs::buildOnly())
+  {
+    _console << "NekRS kernel pre-compilation complete; exiting without setting up the solve."
+             << std::endl;
+    // _Exit rather than exit: exit() runs __cxa_finalize, and the global
+    // destructors in libwaspcore plus iostream teardown fault once MPI has been
+    // finalized. There is nothing of ours left to clean up at this point.
+    MPI_Finalize();
+    std::_Exit(0);
+  }
 
   // Initialize host Nek arrays
   nekrs::initializeNekHostArrays();
