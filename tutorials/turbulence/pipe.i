@@ -36,7 +36,7 @@ nl = 8
   [rename]
     type = RenameBoundaryGenerator
     input = delete_sides
-    old_boundary = '5 6 7'
+    old_boundary = '5 10001 10002'
     new_boundary = '1 2 3'
   []
   [hex20]

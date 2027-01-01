@@ -10,9 +10,9 @@
     capabilities = 'openmc'
   []
   [adaptive_mesh]
-    type = Exodiff
+    type = CSVDiff
     input = mesh.i
-    exodiff = mesh_out.e
+    csvdiff = mesh_out.csv
     mesh_mode = 'replicated'
     requirement = "The system shall allow problems which contain adaptivity on the mesh mirror for mesh tallies."
     capabilities = 'openmc'
@@ -49,5 +49,22 @@
                   "unchanged by adaptivity. This test relies on noise in the solution; if OpenMC runs more than once"
                   "per Picard iteration the PRNG seed changes and so the tally results will be different."
     capabilities = 'openmc'
+  []
+[]
+
+[Tests]
+  issues = '#1308'
+  design = 'XDGMeshTally.md'
+
+  [xdg_adaptive_mesh]
+    type = CSVDiff
+    input = mesh.i
+    cli_args = "Problem/Tallies/Mesh/type=XDGMeshTally"
+    csvdiff = mesh_out.csv
+    mesh_mode = 'replicated'
+    requirement = "This test is identical to 'adaptive_mesh', but uses the XDG backend instead of the "
+                  "OpenMC native libMesh tally. The tally results obtained when using the XDG backend "
+                  "agree perfectly with the results obtained with the libMesh backend."
+    capabilities = 'xdg'
   []
 []

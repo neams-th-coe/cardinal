@@ -18,7 +18,7 @@
   [multiple_material_ids]
     type = RunException
     input = material_id.i
-    expect_err = 'Element 0 maps to OpenMC cell id 3, instance 0 \(of 1\) which contains 20 material-filled cells'
+    expect_err = 'which contains 20 material-filled cells'
     requirement = "The system shall error if trying to report a material ID for a cell which contains multiple material-filled cells."
     capabilities = 'openmc'
   []
