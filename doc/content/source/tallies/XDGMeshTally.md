@@ -13,7 +13,6 @@ backend, which yields significant performance improvements compared to [MeshTall
 supports `collision` and `analog` estimators. This comes with a series of limitations - at present,
 `XDGMeshTally` does not support:
 
-- Adaptive mesh refinement;
 - Meshes with more than one element type;
 - Meshes composed of elements that aren't TET4s or HEX8s;
 - Block restriction.
