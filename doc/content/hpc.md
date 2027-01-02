@@ -331,16 +331,45 @@ export PYTHONPATH=$MOOSE_DIR/python:${PYTHONPATH}
 
 ## Sawtooth
 
-Last updated on 02/04/2025
+Last updated on 12/23/2026
 
 [Sawtooth](https://hpcweb.hpcondemand.inl.gov/hardware/sawtooth/)
  is an [!ac](HPC) system at [!ac](INL) with 99,792 cores (48 cores per node).
  The max number of cores a job can run is 80,000, resulting in a max number of
- nodes of 1666. Every job should use `ncpus=48` to maximize the power of each
- node requested. The below script requests 1 node (`select=1`). In order to
- maximizie performance on the node, always use `ncpus = mpiprocs * ompthreads = 48`,
- and make sure that `--n-threads` in the job launch equals the same value as
- `ompthreads`.
+ nodes of 1666. Every job should use all 48 cores of each node requested. If you
+ use threads, keep `ntasks-per-node` * `OMP_NUM_THREADS` = 48 and make sure
+ `--n-threads` matches `OMP_NUM_THREADS`.
+
+!alert! note title=Sawtooth uses Slurm
+Sawtooth runs Slurm, not PBS. The login shell aliases `sbatch` to `qsub` and
+`squeue` to `qstat`, which can make it look otherwise; call `/usr/bin/sbatch`
+directly if the alias gets in the way. Two Slurm specifics catch people out:
+
+- A project code is mandatory. Without `--wckey`, submission fails with
+  `Invalid wckey specification`.
+- The `build` partition's QOS caps each user at `cpu=48,mem=87G`. Since the
+  default is 3712 MB per CPU, asking for 48 cores without setting `--mem`
+  requests 174 G and the job waits indefinitely in `QOSMaxMemoryPerUser`.
+!alert-end!
+
+The `moose-dev` module no longer exists; it is now `moose-dev-openmpi`, and it
+is an [Apptainer](https://apptainer.org/) container rather than a plain module.
+PETSc (`/opt/petsc`), libMesh (`/opt/libmesh`), WASP (`/opt/wasp`), MFEM and
+CMake all live inside the container, so you do *not* need to initialize MOOSE's
+own submodules - only Cardinal's `contrib/moose` and `contrib/nekRS`. Pick the
+module version closest to the date of your `contrib/moose` submodule.
+
+Commands are run inside the container with the `moose-dev-exec` wrapper, both to
+build and to run:
+
+```
+moose-dev-exec make -j 24
+mpiexec -n $SLURM_NTASKS moose-dev-exec $CARDINAL_DIR/cardinal-opt -i input.i
+```
+
+!alert note
+Use `mpiexec`, not `srun`. The wrapper bind-mounts the host MPI into the
+container only when it detects that it was launched under `mpiexec`.
 
 !listing! language=bash caption=Sample `~/.bashrc` for Sawtooth id=st1
 if [ -f /etc/bashrc ]; then
@@ -353,14 +382,38 @@ fi
 
 module purge
 module load use.moose
-module load moose-dev
+module load moose-dev-openmpi
+
+# The login environment may point PYTHONPATH at an unrelated MOOSE checkout,
+# which would then be picked up inside the container
+unset PYTHONPATH
 
 # Revise for your repository location
 export NEKRS_HOME=$HOME/cardinal/install
 export OPENMC_CROSS_SECTIONS=$HOME/cross_sections/endfb-vii.1-hdf5/cross_sections.xml
 !listing-end!
 
-!listing scripts/job_sawtooth language=bash caption=Sample job script with the `moose` project code id=st2
+!listing scripts/build_sawtooth_slurm language=bash caption=Sample build script with the `moose` project code id=st2
+
+!listing scripts/job_sawtooth_slurm language=bash caption=Sample job script with the `moose` project code id=st3
+
+### Using the prebuilt Cardinal container
+
+If you do not need to modify Cardinal itself, you can skip building entirely.
+The `cardinal-openmpi` module provides a container with Cardinal, MOOSE, NekRS
+and OpenMC already built, exposing `cardinal-opt`, `cardinal-exec`,
+`cardinal-shell`, `openmc`, `exodiff` and `hit` on your `PATH`:
+
+```
+module load use.moose cardinal-openmpi
+mpiexec -n $SLURM_NTASKS cardinal-opt -i input.i
+```
+
+!alert warning
+Unset `NEKRS_HOME` before using this container. It sets its own
+(`/opt/cardinal/contrib`), but Apptainer forwards the host environment inwards,
+so a `NEKRS_HOME` left over from a source build silently overrides the
+container's and breaks NekRS startup.
 
 ## Bitterroot
 

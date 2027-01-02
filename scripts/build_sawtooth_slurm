@@ -1,0 +1,48 @@
+#!/bin/bash
+# sbatch build_sawtooth_slurm
+#
+# Build Cardinal on INL's Sawtooth, which uses Slurm.
+
+#SBATCH --job-name=cardinal-build
+#SBATCH --account=employee
+#SBATCH --wckey=moose
+#SBATCH --partition=build
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=48
+# The 'build' QOS caps each user at cpu=48,mem=87G. Leaving memory unset asks
+# for 48 x DefMemPerCPU = 174G and the job waits forever on QOSMaxMemoryPerUser.
+#SBATCH --mem=87G
+#SBATCH --time=12:00:00
+#SBATCH --output=%x-%j.log
+
+set -euo pipefail
+
+module purge
+module load use.moose
+module load moose-dev-openmpi
+
+# The login environment may point PYTHONPATH at an unrelated MOOSE checkout,
+# which would then be picked up inside the container.
+unset PYTHONPATH
+
+# Revise for your repository location
+export CARDINAL_DIR=$HOME/cardinal
+# config/check_nekrs.mk requires this to equal $CARDINAL_DIR/install
+export NEKRS_HOME=$CARDINAL_DIR/install
+
+export METHOD=opt
+export JOBS=24
+export MOOSE_JOBS=24
+export LIBMESH_JOBS=24
+
+cd "$CARDINAL_DIR"
+
+# Everything compiles inside the moose-dev container, which supplies the
+# compilers, PETSc (/opt/petsc), libMesh (/opt/libmesh) and WASP (/opt/wasp).
+# Because those are provided, MOOSE's own submodules do not need initializing.
+# Keep -j at or below 24 so peak compiler memory stays under the 87G cap.
+moose-dev-exec make -j 24
+
+echo "Build finished: $(date)"
+ls -l "$CARDINAL_DIR"/cardinal-opt
